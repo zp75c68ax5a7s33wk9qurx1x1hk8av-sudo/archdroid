@@ -56,7 +56,7 @@ class TerminalAppView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.parseColor("#0B0F14"))
+        setBackgroundColor(Color.parseColor("#1B1E20"))
 
         val extDir = Environment.getExternalStorageDirectory()
         currentDir = when {
@@ -302,10 +302,13 @@ class TerminalAppView(
             }
             "help" -> printHelp()
             "fastfetch", "neofetch" -> printFastfetch()
-            "thunar" -> {
+            "thunar", "dolphin" -> {
                 val target = if (args.isNotEmpty()) resolvePath(args[0]).absolutePath else currentDir.absolutePath
-                appendColored("[arch] Opening Thunar at $target\n", "#3FB950")
+                appendColored("[arch] Opening Dolphin at $target\n", "#3FB950")
                 actions.openThunar(target)
+            }
+            "konsole", "terminal" -> {
+                actions.openTerminal(currentDir.absolutePath)
             }
             "htop" -> {
                 if (args.contains("-t")) {
@@ -339,11 +342,6 @@ class TerminalAppView(
                 actions.openMousepad(target)
             }
             "apps", "lsapps" -> listInstalledApps(args.firstOrNull())
-            "float", "win" -> {
-                val query = args.joinToString(" ")
-                if (query.isBlank()) appendColored("Usage: float <app name> (e.g. float discord)\n", "#D29922")
-                else openFloatingByAppName(query)
-            }
             "open" -> {
                 val query = args.joinToString(" ")
                 if (query.isBlank()) appendColored("Usage: open <app name>\n", "#D29922")
@@ -527,29 +525,14 @@ class TerminalAppView(
         }
     }
 
-    private fun openFloatingByAppName(query: String) {
-        val matches = DeviceInfoHelper.findMatchingApps(context, query)
-        if (matches.isEmpty()) {
-            appendColored("[arch] App not found: $query\n", "#F85149")
-            return
-        }
-        val target = matches.first()
-        appendColored("[arch] Opening floating window for ${target.label}...\n", "#3FB950")
-        actions.openAndroidAppWindow(target)
-    }
-
     private fun launchByAppName(query: String): Boolean {
         val matches = DeviceInfoHelper.findMatchingApps(context, query)
         if (matches.isEmpty()) return false
         val target = matches.first()
-        val ok = DeviceInfoHelper.launchAndroidApp(context, target.packageName)
-        if (ok) {
-            appendColored("[arch] Launching ${target.label} (${target.packageName})...\n", "#3FB950")
-            if (matches.size > 1) {
-                appendColored("  Other matches: ${matches.drop(1).take(4).joinToString(", ") { it.label }}\n", "#8B949E")
-            }
-        } else {
-            appendColored("[arch] Failed to launch ${target.label}\n", "#F85149")
+        actions.launchAndroidAppDirect(target, null)
+        appendColored("[arch] Launching ${target.label} (${target.packageName})...\n", "#3FB950")
+        if (matches.size > 1) {
+            appendColored("  Other matches: ${matches.drop(1).take(4).joinToString(", ") { it.label }}\n", "#8B949E")
         }
         return true
     }

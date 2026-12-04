@@ -17,21 +17,16 @@ import java.io.File
 import java.io.FileOutputStream
 
 enum class DesktopTheme(val id: String, val displayName: String) {
-    PLASMA("plasma", "KDE Plasma 5.27 (Arch ARM)"),
-    XFCE4("xfce4", "XFCE4 Arch ARM"),
-    HYPRLAND("hyprland", "Hyprland Arch ARM");
+    PLASMA("plasma", "KDE Plasma 5.27 (Breeze Dark)");
 
     companion object {
-        fun fromId(id: String?): DesktopTheme =
-            values().firstOrNull { it.id == id } ?: PLASMA
+        fun fromId(id: String?): DesktopTheme = PLASMA
     }
 }
 
 enum class WallpaperPreset(val id: String, val title: String) {
     PLASMA_MOUNTAIN("plasma_mountain", "Mountain Night (KDE Plasma)"),
     ARCH_DARK("arch_dark", "Arch Dark Crystal"),
-    ARCH_BLUE_WAVE("arch_blue_wave", "Arch Blue Wave"),
-    HYPRLAND_NEON("hyprland_neon", "Hyprland Cyber Cyan"),
     CUSTOM_IMAGE("custom_image", "Custom Photo (Ảnh từ máy)");
 
     companion object {
@@ -42,22 +37,11 @@ enum class WallpaperPreset(val id: String, val title: String) {
 
 object ArchThemePrefs {
     private const val PREFS = "arch_desktop_prefs_v2"
-    private const val KEY_THEME = "desktop_theme"
     private const val KEY_WALLPAPER = "wallpaper_preset"
     private const val KEY_DESKTOP_ICONS = "show_desktop_icons"
     private const val CUSTOM_WALL_NAME = "custom_wallpaper.jpg"
 
-    fun getTheme(context: Context): DesktopTheme {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return DesktopTheme.fromId(prefs.getString(KEY_THEME, DesktopTheme.PLASMA.id))
-    }
-
-    fun setTheme(context: Context, theme: DesktopTheme) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_THEME, theme.id)
-            .apply()
-    }
+    fun getTheme(context: Context): DesktopTheme = DesktopTheme.PLASMA
 
     fun getWallpaper(context: Context): WallpaperPreset {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -98,8 +82,7 @@ object ArchThemePrefs {
     fun saveCustomWallpaperFromFile(context: Context, file: File): Boolean {
         return try {
             if (!file.exists() || !file.canRead()) return false
-            val raw = file.readBytes()
-            saveDecodedScaledBitmap(context, raw)
+            saveDecodedScaledBitmap(context, file.readBytes())
         } catch (_: Throwable) {
             false
         }
@@ -138,15 +121,7 @@ class ArchWallpaperView(context: Context) : View(context) {
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mountainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeWidth = 1.2f
-        style = Paint.Style.STROKE
-    }
     private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = android.graphics.Typeface.MONOSPACE
-    }
 
     init {
         if (preset == WallpaperPreset.CUSTOM_IMAGE) reloadCustomBitmap()
@@ -179,54 +154,41 @@ class ArchWallpaperView(context: Context) : View(context) {
             }
         }
 
-        if (preset == WallpaperPreset.PLASMA_MOUNTAIN || preset == WallpaperPreset.CUSTOM_IMAGE) {
-            drawPlasmaMountainWallpaper(canvas, w, h)
+        if (preset == WallpaperPreset.ARCH_DARK) {
+            bgPaint.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#0C1218"), Color.parseColor("#182532"), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+            val size = minOf(w, h) * 0.25f
+            val cx = w * 0.5f
+            val cy = h * 0.46f
+            val path = Path().apply {
+                moveTo(cx, cy - size * 0.62f)
+                lineTo(cx + size * 0.14f, cy - size * 0.28f)
+                lineTo(cx + size * 0.44f, cy + size * 0.26f)
+                lineTo(cx + size * 0.26f, cy + size * 0.17f)
+                lineTo(cx + size * 0.52f, cy + size * 0.34f)
+                lineTo(cx + size * 0.65f, cy + size * 0.58f)
+                lineTo(cx + size * 0.35f, cy + size * 0.43f)
+                lineTo(cx + size * 0.16f, cy + size * 0.36f)
+                lineTo(cx + size * 0.17f, cy + size * 0.20f)
+                lineTo(cx + size * 0.09f, cy + size * 0.08f)
+                lineTo(cx, cy + size * 0.06f)
+                lineTo(cx - size * 0.09f, cy + size * 0.08f)
+                lineTo(cx - size * 0.17f, cy + size * 0.20f)
+                lineTo(cx - size * 0.16f, cy + size * 0.36f)
+                lineTo(cx - size * 0.35f, cy + size * 0.43f)
+                lineTo(cx - size * 0.65f, cy + size * 0.58f)
+                lineTo(cx - size * 0.15f, cy - size * 0.30f)
+                lineTo(cx + size * 0.03f, cy - size * 0.17f)
+                lineTo(cx - size * 0.19f, cy - size * 0.37f)
+                close()
+            }
+            logoPaint.color = Color.parseColor("#1793D1")
+            logoPaint.alpha = 55
+            canvas.drawPath(path, logoPaint)
             return
         }
 
-        val (c1, c2, glowColor, accentColor) = when (preset) {
-            WallpaperPreset.ARCH_DARK -> Quad(
-                Color.parseColor("#0A0F14"),
-                Color.parseColor("#13202E"),
-                Color.parseColor("#331793D1"),
-                Color.parseColor("#1793D1")
-            )
-            WallpaperPreset.ARCH_BLUE_WAVE -> Quad(
-                Color.parseColor("#081B2B"),
-                Color.parseColor("#0F4C75"),
-                Color.parseColor("#4433CCFF"),
-                Color.parseColor("#33CCFF")
-            )
-            else -> Quad(
-                Color.parseColor("#0D0B1A"),
-                Color.parseColor("#141E36"),
-                Color.parseColor("#4433CCFF"),
-                Color.parseColor("#33CCFF")
-            )
-        }
-
-        bgPaint.shader = LinearGradient(0f, 0f, w, h, c1, c2, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-
-        glowPaint.shader = RadialGradient(
-            w * 0.5f, h * 0.46f, minOf(w, h) * 0.55f,
-            glowColor, Color.TRANSPARENT, Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(w * 0.5f, h * 0.46f, minOf(w, h) * 0.55f, glowPaint)
-
-        gridPaint.color = Color.argb(18, 255, 255, 255)
-        var gx = 0f
-        while (gx < w) {
-            canvas.drawLine(gx, 0f, gx, h, gridPaint)
-            gx += 64f
-        }
-        var gy = 0f
-        while (gy < h) {
-            canvas.drawLine(0f, gy, w, gy, gridPaint)
-            gy += 64f
-        }
-
-        drawArchWatermark(canvas, w, h, accentColor)
+        drawPlasmaMountainWallpaper(canvas, w, h)
     }
 
     private fun drawPlasmaMountainWallpaper(canvas: Canvas, w: Float, h: Float) {
@@ -252,13 +214,13 @@ class ArchWallpaperView(context: Context) : View(context) {
         canvas.drawCircle(w * 0.36f, h * 0.66f, maxOf(w, h) * 0.42f, glowPaint)
 
         var seed = 42197L
-        for (i in 0 until 85) {
+        for (i in 0 until 95) {
             seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
             val sx = ((seed % 10000L) / 10000f) * w
             seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
             val sy = ((seed % 10000L) / 10000f) * (h * 0.64f)
             seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
-            val alpha = 70 + (seed % 140).toInt()
+            val alpha = 65 + (seed % 145).toInt()
             val radius = if (i % 9 == 0) 2.2f else 1.2f
             starPaint.color = Color.argb(alpha, 232, 240, 248)
             canvas.drawCircle(sx, sy, radius, starPaint)
@@ -318,41 +280,4 @@ class ArchWallpaperView(context: Context) : View(context) {
         canvas.drawPath(foreRidge, mountainPaint)
         mountainPaint.shader = null
     }
-
-    private fun drawArchWatermark(canvas: Canvas, w: Float, h: Float, accentColor: Int) {
-        val size = minOf(w, h) * 0.28f
-        val cx = w * 0.5f
-        val cy = h * 0.45f
-        val path = Path().apply {
-            moveTo(cx, cy - size * 0.62f)
-            lineTo(cx + size * 0.14f, cy - size * 0.28f)
-            lineTo(cx + size * 0.44f, cy + size * 0.26f)
-            lineTo(cx + size * 0.26f, cy + size * 0.17f)
-            lineTo(cx + size * 0.52f, cy + size * 0.34f)
-            lineTo(cx + size * 0.65f, cy + size * 0.58f)
-            lineTo(cx + size * 0.35f, cy + size * 0.43f)
-            lineTo(cx + size * 0.16f, cy + size * 0.36f)
-            lineTo(cx + size * 0.17f, cy + size * 0.20f)
-            lineTo(cx + size * 0.09f, cy + size * 0.08f)
-            lineTo(cx, cy + size * 0.06f)
-            lineTo(cx - size * 0.09f, cy + size * 0.08f)
-            lineTo(cx - size * 0.17f, cy + size * 0.20f)
-            lineTo(cx - size * 0.16f, cy + size * 0.36f)
-            lineTo(cx - size * 0.35f, cy + size * 0.43f)
-            lineTo(cx - size * 0.65f, cy + size * 0.58f)
-            lineTo(cx - size * 0.15f, cy - size * 0.30f)
-            lineTo(cx + size * 0.03f, cy - size * 0.17f)
-            lineTo(cx - size * 0.19f, cy - size * 0.37f)
-            close()
-        }
-        logoPaint.color = accentColor
-        logoPaint.alpha = 55
-        canvas.drawPath(path, logoPaint)
-
-        textPaint.color = Color.argb(115, 230, 237, 243)
-        textPaint.textSize = (minOf(w, h) * 0.024f).coerceIn(20f, 36f)
-        canvas.drawText("ARCH LINUX ARM • aarch64", cx, cy + size * 0.78f, textPaint)
-    }
-
-    private data class Quad(val c1: Int, val c2: Int, val glow: Int, val accent: Int)
 }

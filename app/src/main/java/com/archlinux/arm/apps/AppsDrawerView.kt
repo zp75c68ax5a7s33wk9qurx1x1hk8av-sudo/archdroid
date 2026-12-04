@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -21,8 +22,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.archlinux.arm.system.AppEntry
+import com.archlinux.arm.system.DesktopShortcutPrefs
 import com.archlinux.arm.system.DeviceInfoHelper
-import com.archlinux.arm.system.PinnedAppsPrefs
 import com.archlinux.arm.ui.DesktopActions
 
 class AppsDrawerView(
@@ -41,15 +42,15 @@ class AppsDrawerView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.parseColor("#262A2E"))
+        setBackgroundColor(Color.parseColor("#2A2E32"))
 
         val searchEt = EditText(context).apply {
-            hint = "Search Android apps (Discord, PUBG, YouTube...)..."
-            textSize = 13f
+            hint = "Search applications (Discord, PUBG, YouTube...)..."
+            textSize = 12.5f
             setTextColor(Color.parseColor("#EFF0F1"))
             setHintTextColor(Color.parseColor("#7F8C8D"))
-            setBackgroundColor(Color.parseColor("#1D2024"))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(Color.parseColor("#232629"))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
             isSingleLine = true
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -63,7 +64,7 @@ class AppsDrawerView(
         addView(searchEt)
 
         countTv = TextView(context).apply {
-            text = "Loading installed applications..."
+            text = "Loading applications..."
             textSize = 11f
             setTextColor(Color.parseColor("#8D99A6"))
             setPadding(dp(10), dp(5), dp(10), dp(5))
@@ -96,7 +97,7 @@ class AppsDrawerView(
                 it.label.contains(query, ignoreCase = true) ||
                 it.packageName.contains(query, ignoreCase = true)
         }
-        countTv.text = "${filtered.size} apps • Tap: Floating Window • Long-press: Fullscreen / Pin"
+        countTv.text = "${filtered.size} applications • Tap: Open • Long-press: Pin / Uninstall"
 
         for (app in filtered) {
             val cell = LinearLayout(context).apply {
@@ -125,27 +126,58 @@ class AppsDrawerView(
 
             cell.addView(iv)
             cell.addView(tv)
+
+            // 1-tap direct launch (no popup selection dialog!)
             cell.setOnClickListener {
-                actions.openAndroidAppWindow(app)
+                val r = Rect()
+                getGlobalVisibleRect(r)
+                actions.launchAndroidAppDirect(app, r)
             }
+
+            // Long-press: Pin to Desktop, Pin to Panel, App Info, Uninstall App
             cell.setOnLongClickListener {
-                val pinned = PinnedAppsPrefs.isPinned(context, app.packageName)
+                val id = "pkg:${app.packageName}"
+                val onDesktop = DesktopShortcutPrefs.getDesktopShortcuts(context).any { it.id == id }
+                val onPanel = DesktopShortcutPrefs.isPanelPinned(context, id)
+
+                val menu = arrayOf(
+                    "Open ${app.label}",
+                    if (onDesktop) "Remove from Desktop" else "Pin to Desktop (Màn hình chính)",
+                    if (onPanel) "Unpin from Bottom Panel" else "Pin to Bottom Panel",
+                    "App Info",
+                    "Uninstall App (Xóa app)"
+                )
+
                 AlertDialog.Builder(context)
                     .setTitle(app.label)
-                    .setMessage("Package: ${app.packageName}")
-                    .setPositiveButton("Fullscreen") { _, _ ->
-                        if (!DeviceInfoHelper.launchAndroidApp(context, app.packageName)) {
-                            Toast.makeText(context, "Cannot launch ${app.label}", Toast.LENGTH_SHORT).show()
+                    .setItems(menu) { _, which ->
+                        when (which) {
+                            0 -> actions.launchAndroidAppDirect(app, null)
+                            1 -> {
+                                if (onDesktop) DesktopShortcutPrefs.removeShortcut(context, id)
+                                else DesktopShortcutPrefs.addShortcut(context, id, app.label)
+                                actions.refreshDesktopAndPanel()
+                                Toast.makeText(
+                                    context,
+                                    if (onDesktop) "Removed from Desktop" else "Added ${app.label} to Desktop",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            2 -> {
+                                DesktopShortcutPrefs.togglePanelPin(context, id)
+                                actions.refreshDesktopAndPanel()
+                            }
+                            3 -> {
+                                val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(i)
+                            }
+                            4 -> {
+                                val del = Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(del)
+                            }
                         }
-                    }
-                    .setNeutralButton(if (pinned) "Unpin Desktop" else "Pin to Desktop") { _, _ ->
-                        PinnedAppsPrefs.togglePin(context, app.packageName)
-                        actions.refreshDesktopShortcuts()
-                    }
-                    .setNegativeButton("App Info") { _, _ ->
-                        val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(i)
                     }
                     .show()
                 true

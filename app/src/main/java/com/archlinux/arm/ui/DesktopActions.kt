@@ -1,7 +1,7 @@
 package com.archlinux.arm.ui
 
+import android.graphics.Rect
 import com.archlinux.arm.system.AppEntry
-import com.archlinux.arm.system.DesktopTheme
 import com.archlinux.arm.system.WallpaperPreset
 
 interface DesktopActions {
@@ -11,11 +11,10 @@ interface DesktopActions {
     fun openHtop()
     fun openWifiManager()
     fun openAppsDrawer()
-    fun openSettings()
+    fun openSettings(sectionId: String? = null)
     fun openMousepad(filePath: String? = null)
-    fun openAndroidAppWindow(app: AppEntry)
+    fun launchAndroidAppDirect(app: AppEntry, anchorBounds: Rect? = null)
     fun pickCustomWallpaper()
-    fun refreshDesktopShortcuts()
-    fun applyDesktopTheme(theme: DesktopTheme)
+    fun refreshDesktopAndPanel()
     fun applyWallpaper(preset: WallpaperPreset)
 }

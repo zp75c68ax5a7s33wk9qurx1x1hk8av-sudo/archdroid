@@ -55,7 +55,7 @@ class ThunarAppView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.parseColor("#11171D"))
+        setBackgroundColor(Color.parseColor("#2A2E32"))
 
         val ext = Environment.getExternalStorageDirectory()
         currentDir = when {
@@ -93,7 +93,7 @@ class ThunarAppView(
         val toolbar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#182028"))
+            setBackgroundColor(Color.parseColor("#232629"))
             setPadding(dp(6), dp(5), dp(6), dp(5))
         }
 

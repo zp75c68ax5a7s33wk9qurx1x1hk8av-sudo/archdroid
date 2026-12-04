@@ -29,7 +29,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.archlinux.arm.R
 import com.archlinux.arm.system.ArchThemePrefs
-import com.archlinux.arm.system.DesktopTheme
+import com.archlinux.arm.system.DesktopShortcutPrefs
 import com.archlinux.arm.system.DeviceInfoHelper
 import com.archlinux.arm.system.PermissionHelper
 import com.archlinux.arm.system.WallpaperPreset
@@ -39,30 +39,38 @@ import java.util.Locale
 class SettingsAppView(
     context: Context,
     private val activity: Activity,
-    private val actions: DesktopActions
+    private val actions: DesktopActions,
+    initialSectionId: String? = null
 ) : LinearLayout(context) {
 
-    private enum class Section(val title: String, val group: String) {
-        ABOUT("About this System", "System Administration"),
-        PERMISSIONS("Android Permissions", "System Administration"),
-        HOME("Default Home Screen", "System Administration"),
-        DISPLAY("Display and Monitor", "Hardware"),
-        AUDIO("Audio", "Hardware"),
-        POWER("Power Management", "Hardware"),
-        BLUETOOTH("Bluetooth", "Hardware"),
-        CONNECTIONS("Connections (Wi-Fi)", "Network"),
-        APPLICATIONS("Applications", "Personalization"),
-        USERS("Users", "Personalization"),
-        NOTIFICATIONS("Notifications", "Personalization")
+    private enum class Section(
+        val id: String,
+        val title: String,
+        val group: String,
+        val iconRes: Int,
+        val hasArrow: Boolean = false
+    ) {
+        NOTIFICATIONS("notifications", "Notifications", "Personalization", R.drawable.ic_set_bell),
+        USERS("users", "Users", "Personalization", R.drawable.ic_tray_user),
+        APPLICATIONS("applications", "Applications", "Personalization", R.drawable.ic_cat_all_apps, true),
+        CONNECTIONS("connections", "Connections", "Network", R.drawable.ic_cat_internet),
+        DISPLAY("display", "Display and Monitor", "Hardware", R.drawable.ic_set_display, true),
+        AUDIO("audio", "Audio", "Hardware", R.drawable.ic_tray_volume),
+        POWER("power", "Power Management", "Hardware", R.drawable.ic_set_power, true),
+        BLUETOOTH("bluetooth", "Bluetooth", "Hardware", R.drawable.ic_set_bt),
+        ABOUT("about", "About this System", "System Administration", R.drawable.ic_set_about),
+        PERMISSIONS("permissions", "Android Permissions", "System Administration", R.drawable.ic_set_perm),
+        HOME("home", "Default Home Screen", "System Administration", R.drawable.ic_home_exit)
     }
 
-    private var activeSection = Section.ABOUT
+    private var activeSection = Section.values().firstOrNull { it.id == initialSectionId } ?: Section.ABOUT
     private var sidebarQuery = ""
     private var torchOn = false
 
     private val sidebarList: LinearLayout
     private val rightHeaderTv: TextView
     private val rightContent: LinearLayout
+    private val rightFooterBar: LinearLayout
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -71,7 +79,7 @@ class SettingsAppView(
         orientation = HORIZONTAL
         setBackgroundColor(Color.parseColor("#2A2E32"))
 
-        // Left KDE Breeze Sidebar
+        // Left KDE Breeze Sidebar (#232629)
         val leftPane = LinearLayout(context).apply {
             orientation = VERTICAL
             setBackgroundColor(Color.parseColor("#232629"))
@@ -83,11 +91,10 @@ class SettingsAppView(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        val homeBtn = TextView(context).apply {
-            text = "⌂"
-            textSize = 15f
-            setTextColor(Color.parseColor("#EFF0F1"))
-            setPadding(dp(6), dp(4), dp(6), dp(4))
+        val homeBtn = ImageView(context).apply {
+            setImageResource(R.drawable.ic_home_exit)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LayoutParams(dp(26), dp(26))
             setOnClickListener {
                 activeSection = Section.ABOUT
                 render()
@@ -100,7 +107,7 @@ class SettingsAppView(
             setHintTextColor(Color.parseColor("#7F8C8D"))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#1B1E20"))
-                cornerRadius = dp(4).toFloat()
+                cornerRadius = dp(3).toFloat()
                 setStroke(dp(1), Color.parseColor("#3B4045"))
             }
             setPadding(dp(8), dp(5), dp(8), dp(5))
@@ -118,8 +125,14 @@ class SettingsAppView(
                 override fun afterTextChanged(s: Editable?) {}
             })
         }
+        val menuBtn = ImageView(context).apply {
+            setImageResource(R.drawable.ic_win_menu)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LayoutParams(dp(24), dp(24))
+        }
         topSearchRow.addView(homeBtn)
         topSearchRow.addView(searchEt)
+        topSearchRow.addView(menuBtn)
         leftPane.addView(topSearchRow)
 
         val leftScroll = ScrollView(context).apply {
@@ -138,7 +151,7 @@ class SettingsAppView(
             layoutParams = LayoutParams(dp(1), LayoutParams.MATCH_PARENT)
         }
 
-        // Right Pane
+        // Right Pane (#2A2E32)
         val rightPane = LinearLayout(context).apply {
             orientation = VERTICAL
             setBackgroundColor(Color.parseColor("#2A2E32"))
@@ -146,9 +159,9 @@ class SettingsAppView(
         }
 
         rightHeaderTv = TextView(context).apply {
-            textSize = 15f
+            textSize = 14.5f
             setTextColor(Color.parseColor("#EFF0F1"))
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(14), dp(9), dp(14), dp(9))
         }
         rightPane.addView(rightHeaderTv)
         rightPane.addView(View(context).apply {
@@ -161,15 +174,33 @@ class SettingsAppView(
         }
         rightContent = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(16))
+            setPadding(dp(14), dp(10), dp(14), dp(14))
         }
         rightScroll.addView(rightContent)
         rightPane.addView(rightScroll)
+
+        // Anchored Bottom Footer Bar (Copy to Clipboard, exact KDE About System layout)
+        rightFooterBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#232629"))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+        }
+        rightPane.addView(View(context).apply {
+            setBackgroundColor(Color.parseColor("#35393E"))
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(1))
+        })
+        rightPane.addView(rightFooterBar)
 
         addView(leftPane)
         addView(divider)
         addView(rightPane)
 
+        render()
+    }
+
+    fun selectSection(id: String) {
+        activeSection = Section.values().firstOrNull { it.id == id } ?: Section.ABOUT
         render()
     }
 
@@ -180,22 +211,8 @@ class SettingsAppView(
 
     private fun renderSidebar() {
         sidebarList.removeAllViews()
-        val ordered = listOf(
-            Section.NOTIFICATIONS,
-            Section.USERS,
-            Section.APPLICATIONS,
-            Section.CONNECTIONS,
-            Section.DISPLAY,
-            Section.AUDIO,
-            Section.POWER,
-            Section.BLUETOOTH,
-            Section.ABOUT,
-            Section.PERMISSIONS,
-            Section.HOME
-        )
-
         var lastGroup = ""
-        for (sec in ordered) {
+        for (sec in Section.values()) {
             if (sidebarQuery.isNotEmpty() && !sec.title.contains(sidebarQuery, ignoreCase = true)) {
                 continue
             }
@@ -205,16 +222,14 @@ class SettingsAppView(
                     text = sec.group
                     textSize = 10.5f
                     setTextColor(Color.parseColor("#8D99A6"))
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(dp(8), dp(10), dp(6), dp(4))
+                    setPadding(dp(8), dp(9), dp(6), dp(4))
                 })
             }
 
             val selected = sec == activeSection
-            val itemTv = TextView(context).apply {
-                text = "  ${sec.title}"
-                textSize = 11.5f
-                setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#D5DCE2"))
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 background = if (selected) {
                     GradientDrawable().apply {
                         setColor(Color.parseColor("#224E6A"))
@@ -222,22 +237,41 @@ class SettingsAppView(
                         setStroke(dp(1), Color.parseColor("#3DAEE9"))
                     }
                 } else null
-                setPadding(dp(6), dp(7), dp(6), dp(7))
+                setPadding(dp(8), dp(6), dp(6), dp(6))
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(2)
+                    bottomMargin = dp(1)
                 }
                 setOnClickListener {
                     activeSection = sec
                     render()
                 }
             }
-            sidebarList.addView(itemTv)
+            row.addView(ImageView(context).apply {
+                setImageResource(sec.iconRes)
+                layoutParams = LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(8) }
+            })
+            row.addView(TextView(context).apply {
+                text = sec.title
+                textSize = 11.5f
+                setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#D5DCE2"))
+                layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            })
+            if (sec.hasArrow) {
+                row.addView(TextView(context).apply {
+                    text = "›"
+                    textSize = 13f
+                    setTextColor(Color.parseColor("#8D99A6"))
+                })
+            }
+            sidebarList.addView(row)
         }
     }
 
     private fun renderRightPane() {
         rightHeaderTv.text = activeSection.title
         rightContent.removeAllViews()
+        rightFooterBar.removeAllViews()
+        rightFooterBar.visibility = if (activeSection == Section.ABOUT) View.VISIBLE else View.GONE
 
         when (activeSection) {
             Section.ABOUT -> renderAboutSystem()
@@ -268,7 +302,7 @@ class SettingsAppView(
         val heroRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(14))
+            setPadding(0, dp(8), 0, dp(14))
         }
         heroRow.addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_arch_logo)
@@ -277,7 +311,7 @@ class SettingsAppView(
         val heroTextCol = LinearLayout(context).apply { orientation = VERTICAL }
         heroTextCol.addView(TextView(context).apply {
             text = "Arch Linux ARM"
-            textSize = 18f
+            textSize = 17.5f
             setTextColor(Color.parseColor("#EFF0F1"))
         })
         heroTextCol.addView(TextView(context).apply {
@@ -292,15 +326,15 @@ class SettingsAppView(
         fun sectionTitle(label: String) {
             rightContent.addView(TextView(context).apply {
                 text = label
-                textSize = 13f
+                textSize = 12.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#EFF0F1"))
                 gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, dp(6))
+                setPadding(0, dp(6), 0, dp(5))
             })
             rightContent.addView(View(context).apply {
                 setBackgroundColor(Color.parseColor("#3D4248"))
-                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(8) }
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(7) }
             })
         }
 
@@ -311,14 +345,14 @@ class SettingsAppView(
             }
             row.addView(TextView(context).apply {
                 text = "$k:"
-                textSize = 11.5f
+                textSize = 11f
                 setTextColor(Color.parseColor("#BDC3C7"))
                 gravity = Gravity.END
                 layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.45f).apply { marginEnd = dp(8) }
             })
             row.addView(TextView(context).apply {
                 text = v
-                textSize = 11.5f
+                textSize = 11f
                 setTextColor(Color.parseColor("#EFF0F1"))
                 layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.55f)
             })
@@ -328,62 +362,74 @@ class SettingsAppView(
         sectionTitle("Software")
         kvRow("KDE Plasma Version", "5.27.6")
         kvRow("KDE Frameworks Version", "5.107.0")
-        kvRow("Android Runtime", "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+        kvRow("Android Version", "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         kvRow("Kernel Version", "$kernel-ARCH ($arch)")
-        kvRow("Graphics Platform", "Wayland (Android Surface)")
+        kvRow("Graphics Platform", "Wayland")
 
         sectionTitle("Hardware")
         kvRow("Processors", "$cores × $cpu")
-        kvRow("Memory", String.format(Locale.US, "%.1f GiB of RAM (%.1f GiB used)", mem.totalMb / 1024.0, mem.usedMb / 1024.0))
+        kvRow("Memory", String.format(Locale.US, "%.1f GiB of RAM", mem.totalMb / 1024.0))
         kvRow("Graphics Processor", Build.HARDWARE)
         kvRow("Product Name", "${Build.MANUFACTURER} ${Build.MODEL}")
         kvRow("Disk Storage", String.format(Locale.US, "%.1f / %.1f GiB", disk.usedGb, disk.totalGb))
-        kvRow("Network / IP", "$ip ($ssid)")
+        kvRow("Network", "$ip ($ssid)")
 
-        val btnRow = LinearLayout(context).apply {
+        // Centered "Show More Information" button under Hardware (matching screenshot)
+        val moreWrap = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(4))
+            setPadding(0, dp(16), 0, dp(6))
         }
-        val copyBtn = breezeButton("Copy to Clipboard", "#31363B") {
-            val summary = "OS: Arch Linux ARM ($arch)\nKDE Plasma: 5.27.6\nKernel: $kernel\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\nCPU: $cores x $cpu\nMemory: ${mem.usedMb}/${mem.totalMb} MiB"
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Arch Linux ARM System Info", summary))
-            Toast.makeText(context, "Copied system info to clipboard", Toast.LENGTH_SHORT).show()
-        }.apply {
-            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        val moreBtn = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#31363B"))
+                cornerRadius = dp(3).toFloat()
+                setStroke(dp(1), Color.parseColor("#4D5359"))
+            }
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { actions.openHtop() }
         }
-        val moreBtn = breezeButton("Show More (htop)", "#224E6A") {
-            actions.openHtop()
-        }.apply {
-            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        moreBtn.addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_htop)
+            layoutParams = LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(6) }
+        })
+        moreBtn.addView(TextView(context).apply {
+            text = "Show More Information"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#EFF0F1"))
+        })
+        moreWrap.addView(moreBtn)
+        rightContent.addView(moreWrap)
+
+        // Bottom-left "Copy to Clipboard" inside footer bar (exact screenshot placement)
+        val copyBtn = TextView(context).apply {
+            text = "Copy to Clipboard"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#EFF0F1"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#31363B"))
+                cornerRadius = dp(3).toFloat()
+                setStroke(dp(1), Color.parseColor("#4D5359"))
+            }
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setOnClickListener {
+                val summary = "OS: Arch Linux ARM ($arch)\nKDE Plasma: 5.27.6\nKernel: $kernel\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\nCPU: $cores x $cpu\nMemory: ${mem.usedMb}/${mem.totalMb} MiB"
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Arch Linux ARM System Info", summary))
+                Toast.makeText(context, "Copied system info to clipboard", Toast.LENGTH_SHORT).show()
+            }
         }
-        btnRow.addView(copyBtn)
-        btnRow.addView(moreBtn)
-        rightContent.addView(btnRow)
+        rightFooterBar.addView(copyBtn)
     }
 
     private fun renderDisplayMonitor() {
-        val currentTheme = ArchThemePrefs.getTheme(context)
         val currentWall = ArchThemePrefs.getWallpaper(context)
         val showIcons = ArchThemePrefs.showDesktopIcons(context)
 
-        rightContent.addView(labelText("Desktop Environment Style:", "#BDC3C7"))
-        for (t in DesktopTheme.values()) {
-            val active = t == currentTheme
-            rightContent.addView(breezeButton(
-                "${if (active) "● " else "○ "}${t.displayName}",
-                if (active) "#224E6A" else "#31363B"
-            ) {
-                actions.applyDesktopTheme(t)
-                renderRightPane()
-            })
-        }
-
-        rightContent.addView(labelText("Desktop Wallpaper:", "#BDC3C7").apply {
-            setPadding(0, dp(10), 0, dp(4))
-        })
-        rightContent.addView(breezeButton("Choose Custom Photo from Phone (Chọn ảnh nền từ máy)", "#224E6A") {
+        rightContent.addView(labelText("Desktop Wallpaper:", "#BDC3C7"))
+        rightContent.addView(breezeButton("Choose Photo from Phone (Chọn ảnh nền)", "#224E6A") {
             actions.pickCustomWallpaper()
         })
         for (wp in WallpaperPreset.values()) {
@@ -397,13 +443,19 @@ class SettingsAppView(
             })
         }
 
+        rightContent.addView(labelText("Desktop Icons:", "#BDC3C7").apply { setPadding(0, dp(8), 0, dp(4)) })
         rightContent.addView(breezeButton(
-            if (showIcons) "Desktop Shortcuts: VISIBLE (Tap to Hide)" else "Desktop Shortcuts: HIDDEN (Tap to Show)",
+            if (showIcons) "Desktop Icons: VISIBLE (Tap to Hide)" else "Desktop Icons: HIDDEN (Tap to Show)",
             "#31363B"
         ) {
             ArchThemePrefs.setShowDesktopIcons(context, !showIcons)
-            actions.applyDesktopTheme(ArchThemePrefs.getTheme(context))
+            actions.refreshDesktopAndPanel()
             renderRightPane()
+        })
+        rightContent.addView(breezeButton("Auto-Align Desktop Icons to Grid", "#31363B") {
+            DesktopShortcutPrefs.alignShortcutsGrid(context)
+            actions.refreshDesktopAndPanel()
+            Toast.makeText(context, "Desktop icons aligned", Toast.LENGTH_SHORT).show()
         })
     }
 
@@ -426,7 +478,7 @@ class SettingsAppView(
         })
 
         val specialChecks = listOf(
-            Triple("All Files Access (Thunar)", PermissionHelper.hasAllFilesAccess(context)) {
+            Triple("All Files Access (Dolphin / Thunar)", PermissionHelper.hasAllFilesAccess(context)) {
                 PermissionHelper.openAllFilesAccessSettings(context)
             },
             Triple("Display Over Other Apps", PermissionHelper.canDrawOverlays(context)) {
@@ -554,14 +606,14 @@ class SettingsAppView(
 
     private fun renderConnections() {
         rightContent.addView(labelText("Current SSID: ${DeviceInfoHelper.getWifiSsid(context)}\nLocal IP: ${DeviceInfoHelper.getLocalIpAddress()}", "#EFF0F1"))
-        rightContent.addView(breezeButton("Open Wi-Fi Pairing & Scanner Window", "#224E6A") {
+        rightContent.addView(breezeButton("Open Wi-Fi Pairing & Scanner", "#224E6A") {
             actions.openWifiManager()
         })
     }
 
     private fun renderApplications() {
-        rightContent.addView(labelText("Browse and launch all installed Android applications or manage system permissions.", "#BDC3C7"))
-        rightContent.addView(breezeButton("Open Discover / All Applications", "#224E6A") {
+        rightContent.addView(labelText("Browse, launch, pin to desktop/panel, or uninstall Android apps.", "#BDC3C7"))
+        rightContent.addView(breezeButton("Open Discover (Applications)", "#224E6A") {
             actions.openAppsDrawer()
         })
     }
@@ -572,29 +624,29 @@ class SettingsAppView(
 
     private fun renderNotifications() {
         rightContent.addView(labelText("Manage app notification permissions.", "#BDC3C7"))
-        rightContent.addView(breezeButton("Grant Runtime Notification Permission", "#224E6A") {
+        rightContent.addView(breezeButton("Grant Notification Permission", "#224E6A") {
             PermissionHelper.requestAllRuntimePermissions(activity)
         })
     }
 
     private fun labelText(txt: String, hex: String): TextView = TextView(context).apply {
         text = txt
-        textSize = 12f
+        textSize = 11.5f
         setTextColor(Color.parseColor(hex))
         setPadding(0, dp(4), 0, dp(8))
     }
 
     private fun breezeButton(label: String, bgHex: String, onClick: () -> Unit): TextView = TextView(context).apply {
         text = label
-        textSize = 12f
+        textSize = 11.5f
         setTextColor(Color.parseColor("#EFF0F1"))
         background = GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
-            cornerRadius = dp(4).toFloat()
+            cornerRadius = dp(3).toFloat()
             setStroke(dp(1), Color.parseColor("#4D5359"))
         }
         gravity = Gravity.CENTER
-        setPadding(dp(10), dp(9), dp(10), dp(9))
+        setPadding(dp(10), dp(8), dp(10), dp(8))
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(6)
         }
