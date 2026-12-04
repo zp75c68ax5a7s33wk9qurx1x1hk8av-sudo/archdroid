@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Arch Linux Iconic 'A' Emblem centered inside 108x108 safe zone -->
+    <path
+        android:fillColor="#1793D1"
+        android:pathData="M54,22 C51.2,28.8 49.5,33.3 46.4,40.0 C48.3,42.0 50.6,44.4 54.4,47.0 C50.3,45.3 47.6,43.6 45.5,41.9 C41.6,50.0 35.5,61.6 23.0,84.0 C32.8,78.3 40.4,74.8 47.5,73.5 C47.2,72.2 47.0,70.7 47.0,69.2 L47.0,68.9 C47.2,63.2 50.1,58.8 53.7,59.1 C57.2,59.4 59.9,64.2 59.8,69.9 C59.8,71.0 59.7,72.0 59.4,73.0 C66.4,74.3 73.9,77.8 85.0,84.0 C82.9,80.2 81.1,76.8 79.3,73.5 C76.6,71.4 73.7,68.7 67.9,65.7 C71.9,66.7 74.8,67.9 77.0,69.2 C59.3,36.2 57.9,31.9 54,22 Z" />
+    <!-- Subtle highlight on left wing -->
+    <path
+        android:fillColor="#4DB8EB"
+        android:fillAlpha="0.35"
+        android:pathData="M54,22 C51.2,28.8 49.5,33.3 46.4,40.0 C48.3,42.0 50.6,44.4 54.4,47.0 C50.3,45.3 47.6,43.6 45.5,41.9 C41.6,50.0 35.5,61.6 23.0,84.0 C32.8,78.3 40.4,74.8 47.5,73.5 C47.2,72.2 47.0,70.7 47.0,69.2 L47.0,68.9 C47.2,63.2 50.1,58.8 53.7,59.1 L54,22 Z" />
+</vector>
