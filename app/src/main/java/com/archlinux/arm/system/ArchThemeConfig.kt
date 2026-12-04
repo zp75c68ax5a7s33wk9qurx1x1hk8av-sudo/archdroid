@@ -1,14 +1,20 @@
 package com.archlinux.arm.system
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
+import android.net.Uri
 import android.view.View
+import java.io.File
+import java.io.FileOutputStream
 
 enum class DesktopTheme(val id: String, val displayName: String) {
     PLASMA("plasma", "KDE Plasma 5.27 (Arch ARM)"),
@@ -25,7 +31,8 @@ enum class WallpaperPreset(val id: String, val title: String) {
     PLASMA_MOUNTAIN("plasma_mountain", "Mountain Night (KDE Plasma)"),
     ARCH_DARK("arch_dark", "Arch Dark Crystal"),
     ARCH_BLUE_WAVE("arch_blue_wave", "Arch Blue Wave"),
-    HYPRLAND_NEON("hyprland_neon", "Hyprland Cyber Cyan");
+    HYPRLAND_NEON("hyprland_neon", "Hyprland Cyber Cyan"),
+    CUSTOM_IMAGE("custom_image", "Custom Photo (Ảnh từ máy)");
 
     companion object {
         fun fromId(id: String?): WallpaperPreset =
@@ -38,6 +45,7 @@ object ArchThemePrefs {
     private const val KEY_THEME = "desktop_theme"
     private const val KEY_WALLPAPER = "wallpaper_preset"
     private const val KEY_DESKTOP_ICONS = "show_desktop_icons"
+    private const val CUSTOM_WALL_NAME = "custom_wallpaper.jpg"
 
     fun getTheme(context: Context): DesktopTheme {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -74,15 +82,58 @@ object ArchThemePrefs {
             .putBoolean(KEY_DESKTOP_ICONS, show)
             .apply()
     }
+
+    fun getCustomWallpaperFile(context: Context): File =
+        File(context.filesDir, CUSTOM_WALL_NAME)
+
+    fun saveCustomWallpaperFromUri(context: Context, uri: Uri): Boolean {
+        return try {
+            val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return false
+            saveDecodedScaledBitmap(context, raw)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun saveCustomWallpaperFromFile(context: Context, file: File): Boolean {
+        return try {
+            if (!file.exists() || !file.canRead()) return false
+            val raw = file.readBytes()
+            saveDecodedScaledBitmap(context, raw)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun saveDecodedScaledBitmap(context: Context, raw: ByteArray): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+        var sample = 1
+        while (bounds.outWidth / sample > 1920 || bounds.outHeight / sample > 1920) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size, opts) ?: return false
+        FileOutputStream(getCustomWallpaperFile(context)).use { fos ->
+            bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+        }
+        bmp.recycle()
+        setWallpaper(context, WallpaperPreset.CUSTOM_IMAGE)
+        return true
+    }
 }
 
 class ArchWallpaperView(context: Context) : View(context) {
     var preset: WallpaperPreset = ArchThemePrefs.getWallpaper(context)
         set(value) {
             field = value
+            if (value == WallpaperPreset.CUSTOM_IMAGE) reloadCustomBitmap()
             invalidate()
         }
 
+    private var customBitmap: Bitmap? = null
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -97,13 +148,38 @@ class ArchWallpaperView(context: Context) : View(context) {
         typeface = android.graphics.Typeface.MONOSPACE
     }
 
+    init {
+        if (preset == WallpaperPreset.CUSTOM_IMAGE) reloadCustomBitmap()
+    }
+
+    fun reloadCustomBitmap() {
+        val f = ArchThemePrefs.getCustomWallpaperFile(context)
+        customBitmap = if (f.exists()) {
+            try { BitmapFactory.decodeFile(f.absolutePath) } catch (_: Throwable) { null }
+        } else null
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        if (preset == WallpaperPreset.PLASMA_MOUNTAIN) {
+        if (preset == WallpaperPreset.CUSTOM_IMAGE) {
+            val bmp = customBitmap
+            if (bmp != null && !bmp.isRecycled) {
+                val scale = maxOf(w / bmp.width.toFloat(), h / bmp.height.toFloat())
+                val dw = bmp.width * scale
+                val dh = bmp.height * scale
+                val left = (w - dw) / 2f
+                val top = (h - dh) / 2f
+                canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), bmpPaint)
+                return
+            }
+        }
+
+        if (preset == WallpaperPreset.PLASMA_MOUNTAIN || preset == WallpaperPreset.CUSTOM_IMAGE) {
             drawPlasmaMountainWallpaper(canvas, w, h)
             return
         }

@@ -1,16 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="32dp"
-    android:height="32dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- KDE Discover Shopping Bag Handle -->
     <path
-        android:fillColor="#1793D1"
-        android:pathData="M3,3h5v5H3zM9.5,3h5v5h-5zM16,3h5v5h-5z" />
+        android:strokeColor="#BDC3C7"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M17,15 L17,11 A7,7 0 0,1 31,11 L31,15" />
+    <!-- Bag Body Gradient -->
+    <path android:pathData="M9,14 L39,14 L41,39 A3,3 0 0,1 38,42 L10,42 A3,3 0 0,1 7,39 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="14"
+                android:endX="24"
+                android:endY="42"
+                android:type="linear">
+                <item android:color="#40B4F5" android:offset="0" />
+                <item android:color="#1976D2" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp 4-square / grid app badge inside -->
     <path
-        android:fillColor="#33CCFF"
-        android:pathData="M3,9.5h5v5H3zM9.5,9.5h5v5h-5zM16,9.5h5v5h-5z" />
-    <path
-        android:fillColor="#3FB950"
-        android:pathData="M3,16h5v5H3zM9.5,16h5v5h-5zM16,16h5v5h-5z" />
+        android:fillColor="#EFF0F1"
+        android:pathData="M17,22 H23 V28 H17 Z M25,22 H31 V28 H25 Z M17,30 H23 V36 H17 Z M25,30 H31 V36 H25 Z" />
 </vector>

@@ -383,6 +383,9 @@ class SettingsAppView(
         rightContent.addView(labelText("Desktop Wallpaper:", "#BDC3C7").apply {
             setPadding(0, dp(10), 0, dp(4))
         })
+        rightContent.addView(breezeButton("Choose Custom Photo from Phone (Chọn ảnh nền từ máy)", "#224E6A") {
+            actions.pickCustomWallpaper()
+        })
         for (wp in WallpaperPreset.values()) {
             val active = wp == currentWall
             rightContent.addView(breezeButton(

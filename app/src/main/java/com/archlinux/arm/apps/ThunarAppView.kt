@@ -21,7 +21,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.archlinux.arm.R
+import com.archlinux.arm.system.ArchThemePrefs
 import com.archlinux.arm.system.PermissionHelper
+import com.archlinux.arm.system.WallpaperPreset
 import com.archlinux.arm.ui.DesktopActions
 import java.io.File
 import java.text.SimpleDateFormat
@@ -369,8 +371,15 @@ class ThunarAppView(
             "Delete",
             "Properties"
         )
-        if (!file.isDirectory) options.add(1, "Edit in Mousepad")
-        else options.add(1, "Open Terminal Here")
+        if (!file.isDirectory) {
+            options.add(1, "Edit in Mousepad")
+            val ext = file.extension.lowercase(Locale.getDefault())
+            if (ext in setOf("jpg", "jpeg", "png", "webp")) {
+                options.add(2, "Set as Desktop Wallpaper")
+            }
+        } else {
+            options.add(1, "Open Terminal Here")
+        }
 
         AlertDialog.Builder(context)
             .setTitle(file.name)
@@ -378,6 +387,14 @@ class ThunarAppView(
                 when (options[which]) {
                     "Open Folder", "Open" -> if (file.isDirectory) navigateTo(file) else openFile(file)
                     "Edit in Mousepad" -> actions.openMousepad(file.absolutePath)
+                    "Set as Desktop Wallpaper" -> {
+                        if (ArchThemePrefs.saveCustomWallpaperFromFile(context, file)) {
+                            actions.applyWallpaper(WallpaperPreset.CUSTOM_IMAGE)
+                            Toast.makeText(context, "Wallpaper updated!", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Failed to load image", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     "Open Terminal Here" -> actions.openTerminal(file.absolutePath)
                     "Copy" -> {
                         clipboardFile = file

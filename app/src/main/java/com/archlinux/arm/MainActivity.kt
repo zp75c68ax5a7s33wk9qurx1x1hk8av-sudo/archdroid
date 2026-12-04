@@ -1,7 +1,8 @@
 package com.archlinux.arm
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,6 +17,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -24,8 +27,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.archlinux.arm.apps.AndroidAppWindowView
 import com.archlinux.arm.apps.AppsDrawerView
 import com.archlinux.arm.apps.FirefoxAppView
 import com.archlinux.arm.apps.HtopAppView
@@ -40,6 +46,7 @@ import com.archlinux.arm.system.ArchWallpaperView
 import com.archlinux.arm.system.DesktopTheme
 import com.archlinux.arm.system.DeviceInfoHelper
 import com.archlinux.arm.system.PermissionHelper
+import com.archlinux.arm.system.PinnedAppsPrefs
 import com.archlinux.arm.system.WallpaperPreset
 import com.archlinux.arm.ui.DesktopActions
 import com.archlinux.arm.ui.DesktopWindow
@@ -57,6 +64,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
     private lateinit var wallpaperView: ArchWallpaperView
     private lateinit var desktopLayer: FrameLayout
     private lateinit var desktopIconsGrid: View
+    private lateinit var desktopIconsCol: GridLayout
     private lateinit var panelBar: LinearLayout
     private lateinit var panelDivider: View
     private lateinit var pinnedQuickBar: LinearLayout
@@ -87,6 +95,28 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             updateSystemTray()
             handler.postDelayed(this, 5000L)
         }
+    }
+
+    private val wallpaperPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                if (ArchThemePrefs.saveCustomWallpaperFromUri(this, uri)) {
+                    applyWallpaper(WallpaperPreset.CUSTOM_IMAGE)
+                    for (w in desktopWm.windows) {
+                        val child = w.contentContainer.getChildAt(0)
+                        if (child is SettingsAppView) child.render()
+                    }
+                    Toast.makeText(this, "Wallpaper updated!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Could not load selected image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+    private fun animateTap(v: View) {
+        v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(75L).withEndAction {
+            v.animate().scaleX(1f).scaleY(1f).setDuration(110L).setInterpolator(DecelerateInterpolator()).start()
+        }.start()
     }
 
     private fun dp(v: Int): Int =
@@ -139,7 +169,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (kickoffOverlay.visibility == View.VISIBLE) {
-                    kickoffOverlay.visibility = View.GONE
+                    hideKickoffMenu()
                     return
                 }
                 val active = desktopWm.windows.firstOrNull { it.id == desktopWm.activeWindowId }
@@ -196,6 +226,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             val apps = DeviceInfoHelper.getInstalledApps(this)
             handler.post {
                 cachedAndroidApps = apps
+                renderDesktopShortcuts()
                 renderKickoffRight()
             }
         }.start()
@@ -239,7 +270,10 @@ class MainActivity : AppCompatActivity(), DesktopActions {
                 setImageResource(iconRes)
                 setPadding(dp(5), dp(6), dp(5), dp(6))
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-                setOnClickListener { action() }
+                setOnClickListener {
+                    animateTap(this)
+                    action()
+                }
             })
         }
         bar.addView(pinnedQuickBar)
@@ -318,10 +352,18 @@ class MainActivity : AppCompatActivity(), DesktopActions {
                 Gravity.TOP or Gravity.START
             )
         }
-        val col = GridLayout(this).apply {
-            columnCount = 1
+        desktopIconsCol = GridLayout(this).apply {
+            columnCount = 2
             setPadding(dp(10), dp(12), dp(10), dp(12))
         }
+        scroll.addView(desktopIconsCol)
+        renderDesktopShortcuts()
+        return scroll
+    }
+
+    private fun renderDesktopShortcuts() {
+        if (!::desktopIconsCol.isInitialized) return
+        desktopIconsCol.removeAllViews()
 
         val items = listOf(
             Triple("Terminal", R.drawable.ic_terminal) { openTerminal(null) },
@@ -334,31 +376,60 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         )
 
         for ((label, icon, action) in items) {
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(6), dp(6), dp(6), dp(8))
-                layoutParams = GridLayout.LayoutParams()
-                setOnClickListener { action() }
-            }
-            val iv = ImageView(this).apply {
-                setImageResource(icon)
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { bottomMargin = dp(3) }
-            }
-            val tv = TextView(this).apply {
-                text = label
-                textSize = 11f
-                setTextColor(Color.parseColor("#EFF0F1"))
-                setShadowLayer(5f, 0f, 1f, Color.BLACK)
-                gravity = Gravity.CENTER
-            }
-            cell.addView(iv)
-            cell.addView(tv)
-            col.addView(cell)
+            addDesktopShortcutTile(label, icon, null) { action() }
         }
 
-        scroll.addView(col)
-        return scroll
+        // Also show pinned Android apps (or auto-surface Discord / PUBG if installed!)
+        val pinnedPkgs = PinnedAppsPrefs.getPinnedPackages(this)
+        val matchedDesktopApps = cachedAndroidApps.filter { app ->
+            val pkg = app.packageName.lowercase(Locale.US)
+            val lbl = app.label.lowercase(Locale.US)
+            pkg in pinnedPkgs ||
+                pkg.contains("discord") ||
+                pkg.contains("pubg") ||
+                pkg.contains("tencent.ig") ||
+                lbl == "discord" ||
+                lbl.contains("pubg")
+        }
+        for (app in matchedDesktopApps.distinctBy { it.packageName }.take(8)) {
+            addDesktopShortcutTile(app.label, R.drawable.ic_apps, app.icon) {
+                openAndroidAppWindow(app)
+            }
+        }
+    }
+
+    private fun addDesktopShortcutTile(
+        label: String,
+        iconRes: Int,
+        drawableIcon: android.graphics.drawable.Drawable?,
+        onClick: () -> Unit
+    ) {
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(7), dp(6), dp(7), dp(8))
+            layoutParams = GridLayout.LayoutParams()
+            setOnClickListener {
+                animateTap(this)
+                onClick()
+            }
+        }
+        val iv = ImageView(this).apply {
+            if (drawableIcon != null) setImageDrawable(drawableIcon)
+            else setImageResource(iconRes)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { bottomMargin = dp(4) }
+        }
+        val tv = TextView(this).apply {
+            text = label.take(11)
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#EFF0F1"))
+            setShadowLayer(5f, 0f, 1f, Color.BLACK)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        cell.addView(iv)
+        cell.addView(tv)
+        desktopIconsCol.addView(cell)
     }
 
     private fun buildHyprDock(): LinearLayout {
@@ -406,7 +477,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            setOnClickListener { visibility = View.GONE }
+            setOnClickListener { hideKickoffMenu() }
         }
 
         kickoffCard = LinearLayout(this).apply {
@@ -700,7 +771,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
 
             for (app in filteredApps) {
                 addKickoffGridTile(app.label, null, app.icon, false) {
-                    DeviceInfoHelper.launchAndroidApp(this, app.packageName)
+                    openAndroidAppWindow(app)
                 }
             }
         }
@@ -729,7 +800,8 @@ class MainActivity : AppCompatActivity(), DesktopActions {
                 columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
             }
             setOnClickListener {
-                kickoffOverlay.visibility = View.GONE
+                animateTap(this)
+                hideKickoffMenu()
                 onClick()
             }
         }
@@ -760,9 +832,9 @@ class MainActivity : AppCompatActivity(), DesktopActions {
     )
 
     private fun toggleKickoffMenu() {
-        val show = kickoffOverlay.visibility != View.VISIBLE
-        kickoffOverlay.visibility = if (show) View.VISIBLE else View.GONE
-        if (show) {
+        if (kickoffOverlay.visibility == View.VISIBLE) {
+            hideKickoffMenu()
+        } else {
             val lp = kickoffCard.layoutParams as FrameLayout.LayoutParams
             val theme = ArchThemePrefs.getTheme(this)
             if (theme == DesktopTheme.PLASMA) {
@@ -775,8 +847,43 @@ class MainActivity : AppCompatActivity(), DesktopActions {
                 lp.bottomMargin = 0
             }
             kickoffCard.layoutParams = lp
+            kickoffOverlay.visibility = View.VISIBLE
             kickoffOverlay.bringToFront()
+            kickoffOverlay.alpha = 0f
+            kickoffOverlay.animate().alpha(1f).setDuration(150L).start()
+            kickoffCard.translationY = if (theme == DesktopTheme.PLASMA) dp(28).toFloat() else -dp(24).toFloat()
+            kickoffCard.alpha = 0f
+            kickoffCard.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(185L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         }
+    }
+
+    private fun hideKickoffMenu() {
+        if (kickoffOverlay.visibility != View.VISIBLE) return
+        val theme = ArchThemePrefs.getTheme(this)
+        kickoffCard.animate()
+            .translationY(if (theme == DesktopTheme.PLASMA) dp(24).toFloat() else -dp(20).toFloat())
+            .alpha(0f)
+            .setDuration(130L)
+            .setInterpolator(AccelerateInterpolator())
+            .start()
+        kickoffOverlay.animate()
+            .alpha(0f)
+            .setDuration(130L)
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    kickoffOverlay.animate().setListener(null)
+                    kickoffOverlay.visibility = View.GONE
+                    kickoffOverlay.alpha = 1f
+                    kickoffCard.alpha = 1f
+                    kickoffCard.translationY = 0f
+                }
+            })
+            .start()
     }
 
     private fun refreshPanelState() {
@@ -849,7 +956,8 @@ class MainActivity : AppCompatActivity(), DesktopActions {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 0, 1f)
             }
             row.addView(ImageView(this).apply {
-                setImageResource(w.iconRes)
+                if (w.iconDrawable != null) setImageDrawable(w.iconDrawable)
+                else setImageResource(w.iconRes)
                 layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(4) }
             })
             row.addView(TextView(this).apply {
@@ -1026,13 +1134,43 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             desktopWm.focusWindow(existing)
             return
         }
-        val view = AppsDrawerView(this)
+        val view = AppsDrawerView(this, this)
         desktopWm.openWindow(
             idPrefix = "apps",
             title = "Discover — Applications",
             iconRes = R.drawable.ic_apps,
             contentView = view
         )
+    }
+
+    override fun openAndroidAppWindow(app: AppEntry) {
+        val prefix = "app_${app.packageName}"
+        val existing = desktopWm.findWindowByIdPrefix(prefix)
+        if (existing != null) {
+            desktopWm.focusWindow(existing)
+            return
+        }
+        val view = AndroidAppWindowView(this, app, this)
+        desktopWm.openWindow(
+            idPrefix = prefix,
+            title = app.label,
+            iconRes = R.drawable.ic_apps,
+            contentView = view,
+            iconDrawable = app.icon,
+            onCloseCleanup = { view.cleanup() }
+        )
+    }
+
+    override fun pickCustomWallpaper() {
+        try {
+            wallpaperPickerLauncher.launch(arrayOf("image/*"))
+        } catch (t: Throwable) {
+            Toast.makeText(this, "Cannot open photo picker: ${t.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun refreshDesktopShortcuts() {
+        renderDesktopShortcuts()
     }
 
     override fun openSettings() {

@@ -1,17 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="32dp"
-    android:height="32dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Folder back -->
     <path
-        android:fillColor="#1793D1"
-        android:pathData="M3,4h6l2,2h10a1,1 0 0,1 1,1v12a2,2 0 0,1 -2,2H4a2,2 0 0,1 -2,-2V5a1,1 0 0,1 1,-1z" />
+        android:fillColor="#1670B8"
+        android:pathData="M5,10 A3,3 0 0,1 8,7 L18,7 L22,11 L40,11 A3,3 0 0,1 43,14 L43,38 A3,3 0 0,1 40,41 L8,41 A3,3 0 0,1 5,38 Z" />
+    <!-- White paper peek inside -->
     <path
-        android:fillColor="#33CCFF"
-        android:pathData="M2,9h20v10a2,2 0 0,1 -2,2H4a2,2 0 0,1 -2,-2V9z" />
+        android:fillColor="#E3ECF5"
+        android:pathData="M9,14 H39 V20 H9 Z" />
+    <!-- Folder front flap with Breeze blue gradient -->
+    <path android:pathData="M4,17 L20,17 L23,14 L44,14 L44,38 A3,3 0 0,1 41,41 L7,41 A3,3 0 0,1 4,38 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="14"
+                android:endX="24"
+                android:endY="41"
+                android:type="linear">
+                <item android:color="#4FC3F7" android:offset="0" />
+                <item android:color="#1E88E5" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Bottom shadow line -->
     <path
-        android:fillColor="#0E1419"
-        android:fillAlpha="0.35"
-        android:pathData="M8,13h8v2H8z" />
+        android:fillColor="#1565C0"
+        android:pathData="M4,38 L44,38 L44,39 A3,3 0 0,1 41,41 L7,41 A3,3 0 0,1 4,39 Z" />
+    <!-- Subtle Arch emblem on folder -->
+    <path
+        android:fillColor="#125699"
+        android:fillAlpha="0.45"
+        android:pathData="M24,22 L19,33 L22.5,31.2 C22.5,30 23.2,29 24,29 C24.8,29 25.5,30 25.5,31.2 L29,33 Z" />
 </vector>

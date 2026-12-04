@@ -339,6 +339,11 @@ class TerminalAppView(
                 actions.openMousepad(target)
             }
             "apps", "lsapps" -> listInstalledApps(args.firstOrNull())
+            "float", "win" -> {
+                val query = args.joinToString(" ")
+                if (query.isBlank()) appendColored("Usage: float <app name> (e.g. float discord)\n", "#D29922")
+                else openFloatingByAppName(query)
+            }
             "open" -> {
                 val query = args.joinToString(" ")
                 if (query.isBlank()) appendColored("Usage: open <app name>\n", "#D29922")
@@ -420,6 +425,7 @@ class TerminalAppView(
         val lines = listOf(
             "fastfetch / neofetch      Show Arch ARM logo & live system specs",
             "<app name> / open <app>   Launch any installed Android app",
+            "float <app name>          Open floating window for Discord/PUBG/etc.",
             "apps [filter]             List installed Android applications",
             "thunar [path]             Open real Thunar File Manager",
             "htop [-t]                 Open live htop System Monitor (-t inline)",
@@ -519,6 +525,17 @@ class TerminalAppView(
             appendColored("  • ${app.label}", "#3FB950")
             appendColored("  (${app.packageName})\n", "#8B949E")
         }
+    }
+
+    private fun openFloatingByAppName(query: String) {
+        val matches = DeviceInfoHelper.findMatchingApps(context, query)
+        if (matches.isEmpty()) {
+            appendColored("[arch] App not found: $query\n", "#F85149")
+            return
+        }
+        val target = matches.first()
+        appendColored("[arch] Opening floating window for ${target.label}...\n", "#3FB950")
+        actions.openAndroidAppWindow(target)
     }
 
     private fun launchByAppName(query: String): Boolean {

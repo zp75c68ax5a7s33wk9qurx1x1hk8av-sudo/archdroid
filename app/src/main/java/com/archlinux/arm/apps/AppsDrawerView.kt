@@ -22,8 +22,13 @@ import android.widget.TextView
 import android.widget.Toast
 import com.archlinux.arm.system.AppEntry
 import com.archlinux.arm.system.DeviceInfoHelper
+import com.archlinux.arm.system.PinnedAppsPrefs
+import com.archlinux.arm.ui.DesktopActions
 
-class AppsDrawerView(context: Context) : LinearLayout(context) {
+class AppsDrawerView(
+    context: Context,
+    private val actions: DesktopActions
+) : LinearLayout(context) {
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var allApps: List<AppEntry> = emptyList()
@@ -36,14 +41,14 @@ class AppsDrawerView(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.parseColor("#11171D"))
+        setBackgroundColor(Color.parseColor("#262A2E"))
 
         val searchEt = EditText(context).apply {
-            hint = "Search Android apps..."
+            hint = "Search Android apps (Discord, PUBG, YouTube...)..."
             textSize = 13f
-            setTextColor(Color.parseColor("#E6EDF3"))
-            setHintTextColor(Color.parseColor("#6E7681"))
-            setBackgroundColor(Color.parseColor("#182028"))
+            setTextColor(Color.parseColor("#EFF0F1"))
+            setHintTextColor(Color.parseColor("#7F8C8D"))
+            setBackgroundColor(Color.parseColor("#1D2024"))
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isSingleLine = true
             addTextChangedListener(object : TextWatcher {
@@ -60,7 +65,7 @@ class AppsDrawerView(context: Context) : LinearLayout(context) {
         countTv = TextView(context).apply {
             text = "Loading installed applications..."
             textSize = 11f
-            setTextColor(Color.parseColor("#8B949E"))
+            setTextColor(Color.parseColor("#8D99A6"))
             setPadding(dp(10), dp(5), dp(10), dp(5))
         }
         addView(countTv)
@@ -91,7 +96,7 @@ class AppsDrawerView(context: Context) : LinearLayout(context) {
                 it.label.contains(query, ignoreCase = true) ||
                 it.packageName.contains(query, ignoreCase = true)
         }
-        countTv.text = "${filtered.size} applications (tap to launch, long-press for info)"
+        countTv.text = "${filtered.size} apps • Tap: Floating Window • Long-press: Fullscreen / Pin"
 
         for (app in filtered) {
             val cell = LinearLayout(context).apply {
@@ -112,7 +117,7 @@ class AppsDrawerView(context: Context) : LinearLayout(context) {
             val tv = TextView(context).apply {
                 text = app.label
                 textSize = 11f
-                setTextColor(Color.parseColor("#E6EDF3"))
+                setTextColor(Color.parseColor("#EFF0F1"))
                 gravity = Gravity.CENTER
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -121,23 +126,27 @@ class AppsDrawerView(context: Context) : LinearLayout(context) {
             cell.addView(iv)
             cell.addView(tv)
             cell.setOnClickListener {
-                if (!DeviceInfoHelper.launchAndroidApp(context, app.packageName)) {
-                    Toast.makeText(context, "Cannot launch ${app.label}", Toast.LENGTH_SHORT).show()
-                }
+                actions.openAndroidAppWindow(app)
             }
             cell.setOnLongClickListener {
+                val pinned = PinnedAppsPrefs.isPinned(context, app.packageName)
                 AlertDialog.Builder(context)
                     .setTitle(app.label)
-                    .setMessage("Package: ${app.packageName}\nType: ${if (app.isSystem) "System" else "User"}")
-                    .setPositiveButton("Launch") { _, _ ->
-                        DeviceInfoHelper.launchAndroidApp(context, app.packageName)
+                    .setMessage("Package: ${app.packageName}")
+                    .setPositiveButton("Fullscreen") { _, _ ->
+                        if (!DeviceInfoHelper.launchAndroidApp(context, app.packageName)) {
+                            Toast.makeText(context, "Cannot launch ${app.label}", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                    .setNeutralButton("App Info") { _, _ ->
+                    .setNeutralButton(if (pinned) "Unpin Desktop" else "Pin to Desktop") { _, _ ->
+                        PinnedAppsPrefs.togglePin(context, app.packageName)
+                        actions.refreshDesktopShortcuts()
+                    }
+                    .setNegativeButton("App Info") { _, _ ->
                         val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(i)
                     }
-                    .setNegativeButton("Close", null)
                     .show()
                 true
             }

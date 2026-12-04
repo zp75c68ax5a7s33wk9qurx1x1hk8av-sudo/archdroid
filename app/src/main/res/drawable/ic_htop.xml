@@ -1,21 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="32dp"
-    android:height="32dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M7,6 L41,6 A3,3 0 0,1 44,9 L44,39 A3,3 0 0,1 41,42 L7,42 A3,3 0 0,1 4,39 L4,9 A3,3 0 0,1 7,6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="6"
+                android:endX="24"
+                android:endY="42"
+                android:type="linear">
+                <item android:color="#2E343B" android:offset="0" />
+                <item android:color="#191D22" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Live pulse graph line -->
     <path
-        android:fillColor="#161D24"
-        android:strokeColor="#39C5CF"
-        android:strokeWidth="1.5"
-        android:pathData="M3,3h18v18H3z" />
+        android:strokeColor="#3DAEE9"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8,28 L15,28 L19,16 L24,33 L29,21 L34,26 L40,26" />
+    <!-- Subtle meter bars -->
     <path
         android:fillColor="#3FB950"
-        android:pathData="M5,11h3v8H5z" />
+        android:pathData="M10,35 H18 V38 H10 Z" />
     <path
-        android:fillColor="#D29922"
-        android:pathData="M10.5,7h3v12h-3z" />
+        android:fillColor="#F39C12"
+        android:pathData="M20,35 H28 V38 H20 Z" />
     <path
-        android:fillColor="#F85149"
-        android:pathData="M16,5h3v14h-3z" />
+        android:fillColor="#E74C3C"
+        android:pathData="M30,35 H38 V38 H30 Z" />
 </vector>

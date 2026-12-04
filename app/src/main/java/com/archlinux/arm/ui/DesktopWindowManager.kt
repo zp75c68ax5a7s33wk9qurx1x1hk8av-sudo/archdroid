@@ -1,16 +1,23 @@
 package com.archlinux.arm.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
+import android.transition.ChangeBounds
+import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,12 +29,14 @@ class DesktopWindow(
     val id: String,
     var title: String,
     val iconRes: Int,
+    val iconDrawable: Drawable?,
     val workspaceIndex: Int,
     val rootView: FrameLayout,
     val titleBar: LinearLayout,
+    val titleAccentBar: View,
     val titleTextView: TextView,
     val contentContainer: FrameLayout,
-    val resizeGrip: View,
+    val resizeGrip: TextView,
     val btnMin: TextView,
     val btnMax: TextView,
     val btnClose: TextView,
@@ -58,8 +67,13 @@ class DesktopWindowManager(
     fun setWorkspace(index: Int) {
         activeWorkspace = index.coerceIn(0, 3)
         for (w in windows) {
-            w.rootView.visibility =
-                if (w.workspaceIndex == activeWorkspace && !w.isMinimized) View.VISIBLE else View.GONE
+            if (w.workspaceIndex == activeWorkspace && !w.isMinimized) {
+                w.rootView.visibility = View.VISIBLE
+                w.rootView.alpha = 0f
+                w.rootView.animate().alpha(1f).setDuration(150).start()
+            } else {
+                w.rootView.visibility = View.GONE
+            }
         }
         onWindowsChanged()
     }
@@ -74,6 +88,7 @@ class DesktopWindowManager(
         title: String,
         iconRes: Int,
         contentView: View,
+        iconDrawable: Drawable? = null,
         startMaximized: Boolean = false,
         onCloseCleanup: (() -> Unit)? = null
     ): DesktopWindow {
@@ -90,7 +105,7 @@ class DesktopWindowManager(
         val initY = ((parentH - initH) / 5 + offset / 3).coerceIn(0, (parentH - initH).coerceAtLeast(0))
 
         val root = FrameLayout(context).apply {
-            elevation = dp(10).toFloat()
+            elevation = dp(12).toFloat()
             clipToOutline = true
         }
 
@@ -102,16 +117,22 @@ class DesktopWindowManager(
             )
         }
 
+        val titleAccentBar = View(context).apply {
+            setBackgroundColor(Color.parseColor("#3DAEE9"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+        }
+
         val titleBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, dp(6), 0)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34))
+            setPadding(dp(10), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38))
         }
 
         val iconView = ImageView(context).apply {
-            setImageResource(iconRes)
-            layoutParams = LinearLayout.LayoutParams(dp(17), dp(17)).apply {
+            if (iconDrawable != null) setImageDrawable(iconDrawable)
+            else setImageResource(iconRes)
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
                 marginEnd = dp(8)
             }
         }
@@ -126,21 +147,25 @@ class DesktopWindowManager(
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        fun makeWinBtn(symbol: String, colorHex: String): TextView {
+        fun makeWinBtn(symbol: String, colorHex: String, pillBg: String): TextView {
             return TextView(context).apply {
                 text = symbol
                 setTextColor(Color.parseColor(colorHex))
-                textSize = 13.5f
+                textSize = 12f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
-                    marginStart = dp(2)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(pillBg))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+                    marginStart = dp(5)
                 }
             }
         }
 
-        val btnMin = makeWinBtn("⌄", "#BDC3C7")
-        val btnMax = makeWinBtn("⌃", "#BDC3C7")
-        val btnClose = makeWinBtn("✕", "#EFF0F1")
+        val btnMin = makeWinBtn("—", "#D5DCE2", "#2D3238")
+        val btnMax = makeWinBtn("□", "#D5DCE2", "#2D3238")
+        val btnClose = makeWinBtn("✕", "#FFFFFF", "#B83B48")
 
         val contentContainer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -154,14 +179,13 @@ class DesktopWindowManager(
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
-        val resizeGrip = View(context).apply {
-            val gripBg = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#663DAEE9"))
-            }
-            background = gripBg
-            layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(0, 0, dp(4), dp(4))
+        val resizeGrip = TextView(context).apply {
+            text = "◢"
+            textSize = 12f
+            setTextColor(Color.parseColor("#883DAEE9"))
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(2), dp(1))
             }
         }
 
@@ -169,9 +193,11 @@ class DesktopWindowManager(
             id = id,
             title = title,
             iconRes = iconRes,
+            iconDrawable = iconDrawable,
             workspaceIndex = activeWorkspace,
             rootView = root,
             titleBar = titleBar,
+            titleAccentBar = titleAccentBar,
             titleTextView = titleTv,
             contentContainer = contentContainer,
             resizeGrip = resizeGrip,
@@ -196,6 +222,7 @@ class DesktopWindowManager(
         titleBar.addView(btnMax)
         titleBar.addView(btnClose)
 
+        inner.addView(titleAccentBar)
         inner.addView(titleBar)
         inner.addView(contentContainer)
         root.addView(inner)
@@ -292,9 +319,24 @@ class DesktopWindowManager(
 
         windows.add(win)
         desktopContainer.addView(root)
-        focusWindow(win)
+        activeWindowId = win.id
         applyThemeToAll()
         onWindowsChanged()
+
+        // Smooth KDE Window Open Animation
+        root.alpha = 0f
+        root.scaleX = 0.90f
+        root.scaleY = 0.90f
+        root.translationY = dp(20).toFloat()
+        root.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(190L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
         return win
     }
 
@@ -302,24 +344,65 @@ class DesktopWindowManager(
         if (win.workspaceIndex != activeWorkspace) {
             setWorkspace(win.workspaceIndex)
         }
+        val wasMinimized = win.isMinimized || win.rootView.visibility != View.VISIBLE
         win.isMinimized = false
         win.rootView.visibility = View.VISIBLE
         win.rootView.bringToFront()
         activeWindowId = win.id
         applyThemeToAll()
         onWindowsChanged()
+
+        if (wasMinimized) {
+            win.rootView.alpha = 0f
+            win.rootView.scaleX = 0.86f
+            win.rootView.scaleY = 0.86f
+            win.rootView.translationY = dp(60).toFloat()
+            win.rootView.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setDuration(175L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
     }
 
     fun minimizeWindow(win: DesktopWindow) {
         win.isMinimized = true
-        win.rootView.visibility = View.GONE
         if (activeWindowId == win.id) {
             activeWindowId = windows.lastOrNull { it.workspaceIndex == activeWorkspace && !it.isMinimized }?.id
         }
+        applyThemeToAll()
         onWindowsChanged()
+
+        win.rootView.animate()
+            .alpha(0f)
+            .scaleX(0.80f)
+            .scaleY(0.80f)
+            .translationY(dp(90).toFloat())
+            .setDuration(150L)
+            .setInterpolator(AccelerateInterpolator())
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    win.rootView.animate().setListener(null)
+                    if (win.isMinimized) {
+                        win.rootView.visibility = View.GONE
+                    }
+                    win.rootView.alpha = 1f
+                    win.rootView.scaleX = 1f
+                    win.rootView.scaleY = 1f
+                    win.rootView.translationY = 0f
+                }
+            })
+            .start()
     }
 
     fun toggleMaximize(win: DesktopWindow) {
+        TransitionManager.beginDelayedTransition(
+            desktopContainer,
+            ChangeBounds().setDuration(180L).setInterpolator(DecelerateInterpolator())
+        )
         val params = win.rootView.layoutParams as FrameLayout.LayoutParams
         if (win.isMaximized) {
             win.isMaximized = false
@@ -346,29 +429,44 @@ class DesktopWindowManager(
     }
 
     fun closeWindow(win: DesktopWindow) {
-        try {
-            win.onCloseCleanup?.invoke()
-        } catch (_: Throwable) {
-        }
-        desktopContainer.removeView(win.rootView)
         windows.remove(win)
         if (activeWindowId == win.id) {
             activeWindowId = windows.lastOrNull { it.workspaceIndex == activeWorkspace && !it.isMinimized }?.id
         }
+        applyThemeToAll()
         onWindowsChanged()
+
+        win.rootView.animate()
+            .alpha(0f)
+            .scaleX(0.90f)
+            .scaleY(0.90f)
+            .translationY(dp(16).toFloat())
+            .setDuration(140L)
+            .setInterpolator(AccelerateInterpolator())
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    win.rootView.animate().setListener(null)
+                    try {
+                        win.onCloseCleanup?.invoke()
+                    } catch (_: Throwable) {
+                    }
+                    desktopContainer.removeView(win.rootView)
+                }
+            })
+            .start()
     }
 
     fun applyThemeToAll() {
         val theme = ArchThemePrefs.getTheme(context)
         val radius = when (theme) {
-            DesktopTheme.PLASMA -> dp(6).toFloat()
+            DesktopTheme.PLASMA -> dp(10).toFloat()
             DesktopTheme.HYPRLAND -> dp(14).toFloat()
-            DesktopTheme.XFCE4 -> dp(3).toFloat()
+            DesktopTheme.XFCE4 -> dp(4).toFloat()
         }
         for (w in windows) {
             val isActive = w.id == activeWindowId
             val borderColor = when {
-                theme == DesktopTheme.PLASMA && isActive -> Color.parseColor("#4D5359")
+                theme == DesktopTheme.PLASMA && isActive -> Color.parseColor("#54616E")
                 theme == DesktopTheme.PLASMA -> Color.parseColor("#35393E")
                 theme == DesktopTheme.HYPRLAND && isActive -> Color.parseColor("#33CCFF")
                 theme == DesktopTheme.HYPRLAND -> Color.parseColor("#2A3B4C")
@@ -377,14 +475,19 @@ class DesktopWindowManager(
             }
             val borderWidth = if (theme == DesktopTheme.HYPRLAND && isActive) dp(2) else dp(1)
 
+            w.rootView.elevation = if (isActive) dp(16).toFloat() else dp(6).toFloat()
             w.rootView.background = GradientDrawable().apply {
                 setColor(Color.parseColor(if (theme == DesktopTheme.PLASMA) "#2A2E32" else "#12181F"))
                 cornerRadius = if (w.isMaximized) 0f else radius
                 setStroke(borderWidth, borderColor)
             }
+            w.titleAccentBar.visibility = if (isActive && !w.isMaximized) View.VISIBLE else View.GONE
+            w.titleAccentBar.setBackgroundColor(
+                Color.parseColor(if (theme == DesktopTheme.PLASMA) "#3DAEE9" else "#1793D1")
+            )
             w.titleBar.setBackgroundColor(
                 when {
-                    theme == DesktopTheme.PLASMA && isActive -> Color.parseColor("#31363B")
+                    theme == DesktopTheme.PLASMA && isActive -> Color.parseColor("#2F343A")
                     theme == DesktopTheme.PLASMA -> Color.parseColor("#232629")
                     theme == DesktopTheme.HYPRLAND && isActive -> Color.parseColor("#1A2736")
                     theme == DesktopTheme.HYPRLAND -> Color.parseColor("#131C26")
@@ -397,16 +500,6 @@ class DesktopWindowManager(
             )
             w.titleTextView.gravity = if (theme == DesktopTheme.PLASMA) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
             w.titleTextView.typeface = if (theme == DesktopTheme.PLASMA) Typeface.SANS_SERIF else Typeface.MONOSPACE
-
-            if (theme == DesktopTheme.PLASMA) {
-                w.btnMin.text = "⌄"
-                w.btnMax.text = "⌃"
-                w.btnClose.text = "✕"
-            } else {
-                w.btnMin.text = "—"
-                w.btnMax.text = "□"
-                w.btnClose.text = "✕"
-            }
         }
     }
 }

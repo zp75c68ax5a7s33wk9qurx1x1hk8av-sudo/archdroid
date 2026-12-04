@@ -1,11 +1,13 @@
 package com.archlinux.arm.system
 
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -283,5 +285,63 @@ object DeviceInfoHelper {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    fun launchAndroidAppFreeform(context: Context, packageName: String, bounds: Rect): Boolean {
+        return try {
+            val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            val opts = ActivityOptions.makeBasic()
+            opts.setLaunchBounds(bounds)
+            try {
+                val method = ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                method.invoke(opts, 5) // WindowConfiguration.WINDOWING_MODE_FREEFORM
+            } catch (_: Throwable) {
+            }
+            context.startActivity(intent, opts.toBundle())
+            true
+        } catch (_: Throwable) {
+            launchAndroidApp(context, packageName)
+        }
+    }
+
+    fun getAppVersionName(context: Context, packageName: String): String {
+        return try {
+            val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, 0)
+            }
+            pi.versionName ?: "1.0"
+        } catch (_: Throwable) {
+            "unknown"
+        }
+    }
+}
+
+object PinnedAppsPrefs {
+    private const val PREFS = "arch_pinned_apps"
+    private const val KEY_PKGS = "pinned_packages"
+
+    fun getPinnedPackages(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(KEY_PKGS, emptySet()) ?: emptySet()
+
+    fun isPinned(context: Context, pkg: String): Boolean =
+        pkg in getPinnedPackages(context)
+
+    fun togglePin(context: Context, pkg: String): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val cur = (prefs.getStringSet(KEY_PKGS, emptySet()) ?: emptySet()).toMutableSet()
+        val added = if (pkg in cur) {
+            cur.remove(pkg)
+            false
+        } else {
+            cur.add(pkg)
+            true
+        }
+        prefs.edit().putStringSet(KEY_PKGS, cur).apply()
+        return added
     }
 }
