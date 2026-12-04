@@ -189,7 +189,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
 
         // Arch Whisker Menu button
         val menuBtn = LinearLayout(this).apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(4), dp(8), dp(4))
             setOnClickListener { toggleWhiskerMenu() }
@@ -211,7 +211,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
 
         // Workspaces 1..4
         workspaceBar = LinearLayout(this).apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(4), 0)
         }
@@ -223,7 +223,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         taskbarContainer = LinearLayout(this).apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         taskScroll.addView(taskbarContainer)
@@ -463,7 +463,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
 
         for ((title, iconRes, act) in archMenuItems) {
             val row = LinearLayout(this).apply {
-                orientation = HORIZONTAL
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(8), dp(6), dp(8))
                 setBackgroundColor(Color.parseColor("#1A232D"))
