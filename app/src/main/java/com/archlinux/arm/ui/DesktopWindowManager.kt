@@ -28,6 +28,9 @@ class DesktopWindow(
     val titleTextView: TextView,
     val contentContainer: FrameLayout,
     val resizeGrip: View,
+    val btnMin: TextView,
+    val btnMax: TextView,
+    val btnClose: TextView,
     var isMaximized: Boolean = false,
     var isMinimized: Boolean = false,
     var restoreX: Int = 24,
@@ -81,13 +84,13 @@ class DesktopWindowManager(
         val parentH = desktopContainer.height.takeIf { it > 0 } ?: (context.resources.displayMetrics.heightPixels - dp(80))
 
         val offset = ((windows.count { it.workspaceIndex == activeWorkspace } % 5) * dp(18))
-        val initW = (parentW * 0.92f).toInt().coerceAtLeast(dp(280))
-        val initH = (parentH * 0.78f).toInt().coerceAtLeast(dp(260))
-        val initX = ((parentW - initW) / 2 + offset / 2).coerceIn(0, (parentW - initW).coerceAtLeast(0))
-        val initY = ((parentH - initH) / 4 + offset / 2).coerceIn(0, (parentH - initH).coerceAtLeast(0))
+        val initW = (parentW * 0.94f).toInt().coerceAtLeast(dp(280))
+        val initH = (parentH * 0.80f).toInt().coerceAtLeast(dp(260))
+        val initX = ((parentW - initW) / 2 + offset / 3).coerceIn(0, (parentW - initW).coerceAtLeast(0))
+        val initY = ((parentH - initH) / 5 + offset / 3).coerceIn(0, (parentH - initH).coerceAtLeast(0))
 
         val root = FrameLayout(context).apply {
-            elevation = dp(8).toFloat()
+            elevation = dp(10).toFloat()
             clipToOutline = true
         }
 
@@ -103,40 +106,41 @@ class DesktopWindowManager(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, dp(6), 0)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34))
         }
 
         val iconView = ImageView(context).apply {
             setImageResource(iconRes)
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(17), dp(17)).apply {
                 marginEnd = dp(8)
             }
         }
 
         val titleTv = TextView(context).apply {
             text = title
-            setTextColor(Color.parseColor("#E6EDF3"))
-            textSize = 13f
-            typeface = Typeface.MONOSPACE
-            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#EFF0F1"))
+            textSize = 12.5f
+            gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        fun makeWinBtn(symbol: String, colorHex: String, onClick: () -> Unit): TextView {
+        fun makeWinBtn(symbol: String, colorHex: String): TextView {
             return TextView(context).apply {
                 text = symbol
                 setTextColor(Color.parseColor(colorHex))
-                textSize = 14f
-                typeface = Typeface.MONOSPACE
+                textSize = 13.5f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(30), dp(28)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
                     marginStart = dp(2)
                 }
-                setOnClickListener { onClick() }
             }
         }
+
+        val btnMin = makeWinBtn("⌄", "#BDC3C7")
+        val btnMax = makeWinBtn("⌃", "#BDC3C7")
+        val btnClose = makeWinBtn("✕", "#EFF0F1")
 
         val contentContainer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -153,7 +157,7 @@ class DesktopWindowManager(
         val resizeGrip = View(context).apply {
             val gripBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#6633CCFF"))
+                setColor(Color.parseColor("#663DAEE9"))
             }
             background = gripBg
             layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or Gravity.END).apply {
@@ -171,6 +175,9 @@ class DesktopWindowManager(
             titleTextView = titleTv,
             contentContainer = contentContainer,
             resizeGrip = resizeGrip,
+            btnMin = btnMin,
+            btnMax = btnMax,
+            btnClose = btnClose,
             isMaximized = startMaximized,
             restoreX = initX,
             restoreY = initY,
@@ -179,9 +186,9 @@ class DesktopWindowManager(
             onCloseCleanup = onCloseCleanup
         )
 
-        val btnMin = makeWinBtn("—", "#D29922") { minimizeWindow(win) }
-        val btnMax = makeWinBtn("□", "#3FB950") { toggleMaximize(win) }
-        val btnClose = makeWinBtn("✕", "#F85149") { closeWindow(win) }
+        btnMin.setOnClickListener { minimizeWindow(win) }
+        btnMax.setOnClickListener { toggleMaximize(win) }
+        btnClose.setOnClickListener { closeWindow(win) }
 
         titleBar.addView(iconView)
         titleBar.addView(titleTv)
@@ -204,7 +211,6 @@ class DesktopWindowManager(
         }
         root.layoutParams = lp
 
-        // Focus window on touch inside content
         contentContainer.setOnTouchListener { _, ev ->
             if (ev.action == MotionEvent.ACTION_DOWN) {
                 focusWindow(win)
@@ -212,7 +218,6 @@ class DesktopWindowManager(
             false
         }
 
-        // Drag window by title bar
         var dragStartX = 0f
         var dragStartY = 0f
         var startMarginX = 0
@@ -255,7 +260,6 @@ class DesktopWindowManager(
             }
         }
 
-        // Resize grip
         var resStartX = 0f
         var resStartY = 0f
         var startW = 0
@@ -356,10 +360,16 @@ class DesktopWindowManager(
 
     fun applyThemeToAll() {
         val theme = ArchThemePrefs.getTheme(context)
-        val radius = if (theme == DesktopTheme.HYPRLAND) dp(14).toFloat() else dp(3).toFloat()
+        val radius = when (theme) {
+            DesktopTheme.PLASMA -> dp(6).toFloat()
+            DesktopTheme.HYPRLAND -> dp(14).toFloat()
+            DesktopTheme.XFCE4 -> dp(3).toFloat()
+        }
         for (w in windows) {
             val isActive = w.id == activeWindowId
             val borderColor = when {
+                theme == DesktopTheme.PLASMA && isActive -> Color.parseColor("#4D5359")
+                theme == DesktopTheme.PLASMA -> Color.parseColor("#35393E")
                 theme == DesktopTheme.HYPRLAND && isActive -> Color.parseColor("#33CCFF")
                 theme == DesktopTheme.HYPRLAND -> Color.parseColor("#2A3B4C")
                 isActive -> Color.parseColor("#1793D1")
@@ -368,12 +378,14 @@ class DesktopWindowManager(
             val borderWidth = if (theme == DesktopTheme.HYPRLAND && isActive) dp(2) else dp(1)
 
             w.rootView.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#12181F"))
+                setColor(Color.parseColor(if (theme == DesktopTheme.PLASMA) "#2A2E32" else "#12181F"))
                 cornerRadius = if (w.isMaximized) 0f else radius
                 setStroke(borderWidth, borderColor)
             }
             w.titleBar.setBackgroundColor(
                 when {
+                    theme == DesktopTheme.PLASMA && isActive -> Color.parseColor("#31363B")
+                    theme == DesktopTheme.PLASMA -> Color.parseColor("#232629")
                     theme == DesktopTheme.HYPRLAND && isActive -> Color.parseColor("#1A2736")
                     theme == DesktopTheme.HYPRLAND -> Color.parseColor("#131C26")
                     isActive -> Color.parseColor("#1B2836")
@@ -381,8 +393,20 @@ class DesktopWindowManager(
                 }
             )
             w.titleTextView.setTextColor(
-                if (isActive) Color.parseColor("#E6EDF3") else Color.parseColor("#8B949E")
+                if (isActive) Color.parseColor("#EFF0F1") else Color.parseColor("#8B949E")
             )
+            w.titleTextView.gravity = if (theme == DesktopTheme.PLASMA) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
+            w.titleTextView.typeface = if (theme == DesktopTheme.PLASMA) Typeface.SANS_SERIF else Typeface.MONOSPACE
+
+            if (theme == DesktopTheme.PLASMA) {
+                w.btnMin.text = "⌄"
+                w.btnMax.text = "⌃"
+                w.btnClose.text = "✕"
+            } else {
+                w.btnMin.text = "—"
+                w.btnMax.text = "□"
+                w.btnClose.text = "✕"
+            }
         }
     }
 }

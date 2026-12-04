@@ -1,13 +1,16 @@
 package com.archlinux.arm
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -50,21 +53,34 @@ class MainActivity : AppCompatActivity(), DesktopActions {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var rootFrame: FrameLayout
+    private lateinit var mainColumn: LinearLayout
     private lateinit var wallpaperView: ArchWallpaperView
     private lateinit var desktopLayer: FrameLayout
-    private lateinit var topPanel: LinearLayout
+    private lateinit var desktopIconsGrid: View
+    private lateinit var panelBar: LinearLayout
+    private lateinit var panelDivider: View
+    private lateinit var pinnedQuickBar: LinearLayout
     private lateinit var workspaceBar: LinearLayout
     private lateinit var taskbarContainer: LinearLayout
     private lateinit var trayWifiTv: TextView
     private lateinit var trayBatTv: TextView
     private lateinit var trayClockTv: TextView
     private lateinit var hyprDock: LinearLayout
-    private lateinit var whiskerOverlay: FrameLayout
-    private lateinit var whiskerAppList: LinearLayout
+
+    // KDE Plasma Kickoff Menu
+    private lateinit var kickoffOverlay: FrameLayout
+    private lateinit var kickoffCard: LinearLayout
+    private lateinit var kickoffCategoryList: LinearLayout
+    private lateinit var kickoffRightGrid: GridLayout
+    private lateinit var kickoffTabApps: TextView
+    private lateinit var kickoffTabPlaces: TextView
+
     private lateinit var desktopWm: DesktopWindowManager
 
     private var cachedAndroidApps: List<AppEntry> = emptyList()
-    private var whiskerQuery: String = ""
+    private var kickoffQuery: String = ""
+    private var kickoffCategory: String = "Favorites"
+    private var kickoffModePlaces: Boolean = false
 
     private val trayTick = object : Runnable {
         override fun run() {
@@ -86,7 +102,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
-        val mainColumn = LinearLayout(this).apply {
+        mainColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -94,23 +110,25 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             )
         }
 
-        topPanel = buildTopPanel()
-        mainColumn.addView(topPanel)
+        panelBar = buildPanelBar()
+        panelDivider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#3B4045"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        }
 
         desktopLayer = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        desktopLayer.addView(buildDesktopIconsGrid())
-        mainColumn.addView(desktopLayer)
+        desktopIconsGrid = buildDesktopIconsGrid()
+        desktopLayer.addView(desktopIconsGrid)
 
         hyprDock = buildHyprDock()
-        mainColumn.addView(hyprDock)
 
         rootFrame.addView(mainColumn)
 
-        whiskerOverlay = buildWhiskerMenu()
-        whiskerOverlay.visibility = View.GONE
-        rootFrame.addView(whiskerOverlay)
+        kickoffOverlay = buildKickoffMenu()
+        kickoffOverlay.visibility = View.GONE
+        rootFrame.addView(kickoffOverlay)
 
         setContentView(rootFrame)
 
@@ -120,15 +138,14 @@ class MainActivity : AppCompatActivity(), DesktopActions {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (whiskerOverlay.visibility == View.VISIBLE) {
-                    whiskerOverlay.visibility = View.GONE
+                if (kickoffOverlay.visibility == View.VISIBLE) {
+                    kickoffOverlay.visibility = View.GONE
                     return
                 }
                 val active = desktopWm.windows.firstOrNull { it.id == desktopWm.activeWindowId }
                 if (active != null && !active.isMinimized) {
                     desktopWm.minimizeWindow(active)
                 }
-                // Intentionally consume Back on Home launcher so desktop stays active
             }
         })
 
@@ -143,6 +160,12 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             PermissionHelper.requestAllRuntimePermissions(this)
         }
 
+        // Open System Settings (About this System) once on first start to showcase KDE Plasma Arch ARM look
+        if (!prefs.getBoolean("shown_about_once", false)) {
+            prefs.edit().putBoolean("shown_about_once", true).apply()
+            desktopLayer.post { openSettings() }
+        }
+
         handler.post(trayTick)
     }
 
@@ -150,7 +173,6 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         super.onResume()
         updateSystemTray()
         loadAppsAsync()
-        // Refresh open Thunar or Settings views after returning from Android system permission screens
         for (w in desktopWm.windows) {
             val child = w.contentContainer.getChildAt(0)
             if (child is ThunarAppView) child.refresh()
@@ -174,42 +196,55 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             val apps = DeviceInfoHelper.getInstalledApps(this)
             handler.post {
                 cachedAndroidApps = apps
-                renderWhiskerApps()
+                renderKickoffRight()
             }
         }.start()
     }
 
-    private fun buildTopPanel(): LinearLayout {
+    private fun buildPanelBar(): LinearLayout {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
+            setPadding(dp(6), dp(2), dp(8), dp(2))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
         }
 
-        // Arch Whisker Menu button
-        val menuBtn = LinearLayout(this).apply {
+        // Start / Kickoff Button (Arch Logo)
+        val startBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(4), dp(8), dp(4))
+            setOnClickListener { toggleKickoffMenu() }
+        }
+        startBtn.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_arch_logo)
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+        })
+        bar.addView(startBtn)
+
+        // Pinned KDE Panel Quick-Launch Icons (Settings, Discover/Apps, Thunar/Dolphin, Firefox, Terminal)
+        pinnedQuickBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(8), dp(4))
-            setOnClickListener { toggleWhiskerMenu() }
         }
-        val logoIv = ImageView(this).apply {
-            setImageResource(R.drawable.ic_arch_logo)
-            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(5) }
+        val pinned = listOf(
+            R.drawable.ic_settings to { openSettings() },
+            R.drawable.ic_apps to { openAppsDrawer() },
+            R.drawable.ic_thunar to { openThunar(null) },
+            R.drawable.ic_firefox to { openFirefox(null) },
+            R.drawable.ic_terminal to { openTerminal(null) }
+        )
+        for ((iconRes, action) in pinned) {
+            pinnedQuickBar.addView(ImageView(this).apply {
+                setImageResource(iconRes)
+                setPadding(dp(5), dp(6), dp(5), dp(6))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                setOnClickListener { action() }
+            })
         }
-        val logoTv = TextView(this).apply {
-            text = "Arch"
-            textSize = 12.5f
-            typeface = Typeface.MONOSPACE
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#33CCFF"))
-        }
-        menuBtn.addView(logoIv)
-        menuBtn.addView(logoTv)
-        bar.addView(menuBtn)
+        bar.addView(pinnedQuickBar)
 
-        // Workspaces 1..4
+        // Workspaces 1..4 (compact)
         workspaceBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -220,7 +255,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         // Open Windows Taskbar
         val taskScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
         taskbarContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -229,35 +264,48 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         taskScroll.addView(taskbarContainer)
         bar.addView(taskScroll)
 
-        // System Tray
+        // System Tray (Wi-Fi, Volume/Settings, Battery, Chevron, Two-line Clock/Date)
         trayWifiTv = TextView(this).apply {
             text = "WiFi"
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#33CCFF"))
-            setPadding(dp(6), dp(4), dp(6), dp(4))
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#3DAEE9"))
+            setPadding(dp(5), dp(4), dp(5), dp(4))
             setOnClickListener { openWifiManager() }
+        }
+        val trayAudioTv = TextView(this).apply {
+            text = "🔊"
+            textSize = 12f
+            setTextColor(Color.parseColor("#EFF0F1"))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener { openSettings() }
         }
         trayBatTv = TextView(this).apply {
             text = "100%"
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
+            textSize = 10.5f
             setTextColor(Color.parseColor("#3FB950"))
-            setPadding(dp(5), dp(4), dp(5), dp(4))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener { openHtop() }
+        }
+        val trayChevronTv = TextView(this).apply {
+            text = "⌃"
+            textSize = 13f
+            setTextColor(Color.parseColor("#BDC3C7"))
+            setPadding(dp(3), dp(4), dp(5), dp(4))
             setOnClickListener { openHtop() }
         }
         trayClockTv = TextView(this).apply {
-            text = "00:00"
-            textSize = 11.5f
-            typeface = Typeface.MONOSPACE
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#E6EDF3"))
-            setPadding(dp(5), dp(4), dp(4), dp(4))
+            text = "12:00 PM\n12/05/26"
+            textSize = 10.5f
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setTextColor(Color.parseColor("#EFF0F1"))
+            setPadding(dp(4), dp(2), dp(2), dp(2))
             setOnClickListener { openSettings() }
         }
 
         bar.addView(trayWifiTv)
+        bar.addView(trayAudioTv)
         bar.addView(trayBatTv)
+        bar.addView(trayChevronTv)
         bar.addView(trayClockTv)
         return bar
     }
@@ -265,13 +313,14 @@ class MainActivity : AppCompatActivity(), DesktopActions {
     private fun buildDesktopIconsGrid(): View {
         val scroll = ScrollView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+                Gravity.TOP or Gravity.START
             )
         }
-        val grid = GridLayout(this).apply {
-            columnCount = 4
-            setPadding(dp(12), dp(14), dp(12), dp(16))
+        val col = GridLayout(this).apply {
+            columnCount = 1
+            setPadding(dp(10), dp(12), dp(10), dp(12))
         }
 
         val items = listOf(
@@ -280,42 +329,35 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             Triple("Firefox", R.drawable.ic_firefox) { openFirefox(null) },
             Triple("htop", R.drawable.ic_htop) { openHtop() },
             Triple("Wi-Fi", R.drawable.ic_wifi) { openWifiManager() },
-            Triple("Apps", R.drawable.ic_apps) { openAppsDrawer() },
-            Triple("Mousepad", R.drawable.ic_editor) { openMousepad(null) },
-            Triple("Settings", R.drawable.ic_settings) { openSettings() },
-            Triple("Home App", R.drawable.ic_home_exit) {
-                PermissionHelper.openAndroidSystemHomePickerOrSettings(this)
-            }
+            Triple("Discover", R.drawable.ic_apps) { openAppsDrawer() },
+            Triple("Settings", R.drawable.ic_settings) { openSettings() }
         )
 
         for ((label, icon, action) in items) {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(8), dp(10), dp(8), dp(12))
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                }
+                setPadding(dp(6), dp(6), dp(6), dp(8))
+                layoutParams = GridLayout.LayoutParams()
                 setOnClickListener { action() }
             }
             val iv = ImageView(this).apply {
                 setImageResource(icon)
-                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { bottomMargin = dp(6) }
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { bottomMargin = dp(3) }
             }
             val tv = TextView(this).apply {
                 text = label
-                textSize = 11.5f
-                setTextColor(Color.parseColor("#E6EDF3"))
-                setShadowLayer(4f, 0f, 1f, Color.BLACK)
+                textSize = 11f
+                setTextColor(Color.parseColor("#EFF0F1"))
+                setShadowLayer(5f, 0f, 1f, Color.BLACK)
                 gravity = Gravity.CENTER
             }
             cell.addView(iv)
             cell.addView(tv)
-            grid.addView(cell)
+            col.addView(cell)
         }
 
-        scroll.addView(grid)
+        scroll.addView(col)
         return scroll
     }
 
@@ -357,9 +399,9 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         return dock
     }
 
-    private fun buildWhiskerMenu(): FrameLayout {
+    private fun buildKickoffMenu(): FrameLayout {
         val backdrop = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#88000000"))
+            setBackgroundColor(Color.parseColor("#55000000"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -367,280 +409,521 @@ class MainActivity : AppCompatActivity(), DesktopActions {
             setOnClickListener { visibility = View.GONE }
         }
 
-        val card = LinearLayout(this).apply {
+        kickoffCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#141B22"))
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(1), Color.parseColor("#1793D1"))
+                setColor(Color.parseColor("#2A2E32"))
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(1), Color.parseColor("#4D5359"))
             }
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            elevation = dp(14).toFloat()
             layoutParams = FrameLayout.LayoutParams(
-                (resources.displayMetrics.widthPixels * 0.92f).toInt(),
-                (resources.displayMetrics.heightPixels * 0.68f).toInt(),
-                Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            ).apply { topMargin = dp(52) }
-            setOnClickListener { /* absorb clicks */ }
+                (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+                (resources.displayMetrics.heightPixels * 0.64f).toInt(),
+                Gravity.BOTTOM or Gravity.START
+            ).apply {
+                leftMargin = dp(6)
+                bottomMargin = dp(52)
+            }
+            setOnClickListener { /* absorb outside click */ }
         }
 
-        // Header
-        val header = LinearLayout(this).apply {
+        // Top User Avatar + Name + Search Box
+        val topHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, dp(4), dp(8))
-        }
-        header.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_arch_logo)
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
-        })
-        header.addView(TextView(this).apply {
-            text = "Arch Linux ARM • Whisker Menu"
-            textSize = 14f
-            typeface = Typeface.MONOSPACE
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#33CCFF"))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(TextView(this).apply {
-            text = "✕"
-            textSize = 16f
-            setTextColor(Color.parseColor("#F85149"))
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnClickListener { backdrop.visibility = View.GONE }
-        })
-        card.addView(header)
-
-        // Search bar
-        val searchEt = EditText(this).apply {
-            hint = "Search Arch or Android apps..."
-            textSize = 13f
-            setTextColor(Color.parseColor("#E6EDF3"))
-            setHintTextColor(Color.parseColor("#6E7681"))
-            setBackgroundColor(Color.parseColor("#0D1218"))
+            setBackgroundColor(Color.parseColor("#232629"))
             setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val avatar = TextView(this).apply {
+            text = "A"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#D85C8A"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(8) }
+        }
+        val userLabel = TextView(this).apply {
+            text = "arch"
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#EFF0F1"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(10)
+            }
+        }
+        val searchEt = EditText(this).apply {
+            hint = "Search..."
+            textSize = 12f
+            setTextColor(Color.parseColor("#EFF0F1"))
+            setHintTextColor(Color.parseColor("#7F8C8D"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1B1E20"))
+                cornerRadius = dp(4).toFloat()
+                setStroke(dp(1), Color.parseColor("#3B4045"))
+            }
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    whiskerQuery = s?.toString()?.trim().orEmpty()
-                    renderWhiskerApps()
+                    kickoffQuery = s?.toString()?.trim().orEmpty()
+                    renderKickoffRight()
                 }
                 override fun afterTextChanged(s: Editable?) {}
             })
         }
-        card.addView(searchEt)
+        topHeader.addView(avatar)
+        topHeader.addView(userLabel)
+        topHeader.addView(searchEt)
+        kickoffCard.addView(topHeader)
 
-        // Two-column body: Left = Built-in Arch tools, Right = Real Android apps
-        val cols = LinearLayout(this).apply {
+        kickoffCard.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#35393E"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
+
+        // Two-column Body (Categories left + App/Places grid right)
+        val bodyRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = dp(8)
-            }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
         val leftScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.44f)
+            setBackgroundColor(Color.parseColor("#232629"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.36f)
         }
-        val leftCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        val archMenuItems = listOf(
-            Triple("Terminal", R.drawable.ic_terminal) { openTerminal(null) },
-            Triple("Thunar Files", R.drawable.ic_thunar) { openThunar(null) },
-            Triple("Firefox", R.drawable.ic_firefox) { openFirefox(null) },
-            Triple("htop Monitor", R.drawable.ic_htop) { openHtop() },
-            Triple("Wi-Fi Pairing", R.drawable.ic_wifi) { openWifiManager() },
-            Triple("Mousepad", R.drawable.ic_editor) { openMousepad(null) },
-            Triple("All Apps", R.drawable.ic_apps) { openAppsDrawer() },
-            Triple("Arch Settings", R.drawable.ic_settings) { openSettings() },
-            Triple("Switch Theme", R.drawable.ic_arch_logo) {
-                val next = if (ArchThemePrefs.getTheme(this) == DesktopTheme.XFCE4) DesktopTheme.HYPRLAND else DesktopTheme.XFCE4
-                applyDesktopTheme(next)
-            },
-            Triple("Home Settings", R.drawable.ic_home_exit) {
-                PermissionHelper.openAndroidSystemHomePickerOrSettings(this)
-            }
-        )
-
-        for ((title, iconRes, act) in archMenuItems) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(8), dp(6), dp(8))
-                setBackgroundColor(Color.parseColor("#1A232D"))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(4) }
-                setOnClickListener {
-                    backdrop.visibility = View.GONE
-                    act()
-                }
-            }
-            row.addView(ImageView(this).apply {
-                setImageResource(iconRes)
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
-            })
-            row.addView(TextView(this).apply {
-                text = title
-                textSize = 12f
-                setTextColor(Color.parseColor("#E6EDF3"))
-            })
-            leftCol.addView(row)
+        kickoffCategoryList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(6), dp(4), dp(6))
         }
-        leftScroll.addView(leftCol)
+        leftScroll.addView(kickoffCategoryList)
+
+        val midDivider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#35393E"))
+            layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
+        }
 
         val rightScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.56f).apply {
-                marginStart = dp(8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.64f)
+        }
+        kickoffRightGrid = GridLayout(this).apply {
+            columnCount = 3
+            setPadding(dp(8), dp(8), dp(8), dp(10))
+        }
+        rightScroll.addView(kickoffRightGrid)
+
+        bodyRow.addView(leftScroll)
+        bodyRow.addView(midDivider)
+        bodyRow.addView(rightScroll)
+        kickoffCard.addView(bodyRow)
+
+        kickoffCard.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#35393E"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
+
+        // Bottom Footer (Applications | Places  ...  Sleep | Restart | Shut Down)
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#232629"))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+
+        kickoffTabApps = TextView(this).apply {
+            text = "Applications"
+            textSize = 11.5f
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setOnClickListener {
+                kickoffModePlaces = false
+                renderKickoffCategories()
+                renderKickoffRight()
             }
         }
-        whiskerAppList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        rightScroll.addView(whiskerAppList)
+        kickoffTabPlaces = TextView(this).apply {
+            text = "Places"
+            textSize = 11.5f
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setOnClickListener {
+                kickoffModePlaces = true
+                renderKickoffCategories()
+                renderKickoffRight()
+            }
+        }
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
 
-        cols.addView(leftScroll)
-        cols.addView(rightScroll)
-        card.addView(cols)
+        fun powerBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 11f
+            setTextColor(Color.parseColor("#BDC3C7"))
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            setOnClickListener {
+                backdrop.visibility = View.GONE
+                onClick()
+            }
+        }
 
-        backdrop.addView(card)
+        footer.addView(kickoffTabApps)
+        footer.addView(kickoffTabPlaces)
+        footer.addView(spacer)
+        footer.addView(powerBtn("Sleep") {
+            desktopWm.windows.forEach { desktopWm.minimizeWindow(it) }
+        })
+        footer.addView(powerBtn("Restart") {
+            recreate()
+        })
+        footer.addView(powerBtn("Shut Down") {
+            PermissionHelper.openAndroidSystemHomePickerOrSettings(this)
+        })
+
+        kickoffCard.addView(footer)
+        backdrop.addView(kickoffCard)
+
+        renderKickoffCategories()
+        renderKickoffRight()
         return backdrop
     }
 
-    private fun renderWhiskerApps() {
-        whiskerAppList.removeAllViews()
-        val list = cachedAndroidApps.filter {
-            whiskerQuery.isEmpty() ||
-                it.label.contains(whiskerQuery, ignoreCase = true) ||
-                it.packageName.contains(whiskerQuery, ignoreCase = true)
-        }
-        for (app in list.take(80)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                setBackgroundColor(Color.parseColor("#161D24"))
+    private fun renderKickoffCategories() {
+        kickoffTabApps.setTextColor(Color.parseColor(if (!kickoffModePlaces) "#3DAEE9" else "#BDC3C7"))
+        kickoffTabPlaces.setTextColor(Color.parseColor(if (kickoffModePlaces) "#3DAEE9" else "#BDC3C7"))
+
+        val categories = listOf(
+            "Favorites",
+            "All Applications",
+            "Development",
+            "Internet",
+            "Multimedia",
+            "Office",
+            "Settings",
+            "System",
+            "Utilities"
+        )
+        kickoffCategoryList.removeAllViews()
+        for (cat in categories) {
+            val active = !kickoffModePlaces && kickoffCategory == cat
+            kickoffCategoryList.addView(TextView(this).apply {
+                text = cat
+                textSize = 11.5f
+                setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#D5DCE2"))
+                background = if (active) {
+                    GradientDrawable().apply {
+                        setColor(Color.parseColor("#224E6A"))
+                        cornerRadius = dp(3).toFloat()
+                        setStroke(dp(1), Color.parseColor("#3DAEE9"))
+                    }
+                } else null
+                setPadding(dp(8), dp(7), dp(8), dp(7))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(3) }
+                ).apply { bottomMargin = dp(2) }
                 setOnClickListener {
-                    whiskerOverlay.visibility = View.GONE
-                    DeviceInfoHelper.launchAndroidApp(this@MainActivity, app.packageName)
+                    kickoffModePlaces = false
+                    kickoffCategory = cat
+                    renderKickoffCategories()
+                    renderKickoffRight()
                 }
-            }
-            if (app.icon != null) {
-                row.addView(ImageView(this).apply {
-                    setImageDrawable(app.icon)
-                    layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) }
-                })
-            }
-            row.addView(TextView(this).apply {
-                text = app.label
-                textSize = 12f
-                setTextColor(Color.parseColor("#E6EDF3"))
-                maxLines = 1
             })
-            whiskerAppList.addView(row)
         }
     }
 
-    private fun toggleWhiskerMenu() {
-        whiskerOverlay.visibility = if (whiskerOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        if (whiskerOverlay.visibility == View.VISIBLE) {
-            whiskerOverlay.bringToFront()
+    private fun renderKickoffRight() {
+        kickoffRightGrid.removeAllViews()
+
+        if (kickoffModePlaces) {
+            val sd = Environment.getExternalStorageDirectory() ?: filesDir
+            val places = listOf(
+                "Home (~)" to sd,
+                "Downloads" to File(sd, "Download"),
+                "Pictures" to File(sd, "Pictures"),
+                "DCIM" to File(sd, "DCIM"),
+                "Documents" to File(sd, "Documents"),
+                "Music" to File(sd, "Music"),
+                "App Data" to filesDir,
+                "Root /" to File("/")
+            )
+            for ((name, dir) in places) {
+                addKickoffGridTile(name, R.drawable.ic_folder, null, false) {
+                    openThunar(dir.absolutePath)
+                }
+            }
+            return
+        }
+
+        val archItems = listOf(
+            QuadItem("Discover", R.drawable.ic_apps, "All Applications") { openAppsDrawer() },
+            QuadItem("Dolphin / Thunar", R.drawable.ic_thunar, "System") { openThunar(null) },
+            QuadItem("Firefox Browser", R.drawable.ic_firefox, "Internet") { openFirefox(null) },
+            QuadItem("Terminal (zsh)", R.drawable.ic_terminal, "Development") { openTerminal(null) },
+            QuadItem("System Settings", R.drawable.ic_settings, "Settings") { openSettings() },
+            QuadItem("htop Monitor", R.drawable.ic_htop, "System") { openHtop() },
+            QuadItem("Connections", R.drawable.ic_wifi, "Internet") { openWifiManager() },
+            QuadItem("Mousepad", R.drawable.ic_editor, "Utilities") { openMousepad(null) },
+            QuadItem("Office Notes", R.drawable.ic_editor, "Office") { openMousepad(null) }
+        )
+
+        val matchedBuiltins = if (kickoffQuery.isNotEmpty()) {
+            archItems.filter { it.label.contains(kickoffQuery, ignoreCase = true) }
+        } else {
+            when (kickoffCategory) {
+                "Favorites" -> archItems.take(6)
+                "All Applications" -> archItems
+                else -> archItems.filter { it.cat == kickoffCategory }
+            }
+        }
+
+        for ((idx, item) in matchedBuiltins.withIndex()) {
+            addKickoffGridTile(item.label, item.iconRes, null, idx == 0 && kickoffCategory == "Favorites") {
+                item.action()
+            }
+        }
+
+        if (kickoffQuery.isNotEmpty() || kickoffCategory == "All Applications" ||
+            kickoffCategory in listOf("Internet", "Multimedia", "Utilities")
+        ) {
+            val filteredApps = cachedAndroidApps.filter {
+                kickoffQuery.isEmpty() ||
+                    it.label.contains(kickoffQuery, ignoreCase = true) ||
+                    it.packageName.contains(kickoffQuery, ignoreCase = true)
+            }.take(45)
+
+            for (app in filteredApps) {
+                addKickoffGridTile(app.label, null, app.icon, false) {
+                    DeviceInfoHelper.launchAndroidApp(this, app.packageName)
+                }
+            }
+        }
+    }
+
+    private fun addKickoffGridTile(
+        label: String,
+        iconRes: Int?,
+        drawableIcon: android.graphics.drawable.Drawable?,
+        highlight: Boolean,
+        onClick: () -> Unit
+    ) {
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            if (highlight) {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#224E6A"))
+                    cornerRadius = dp(4).toFloat()
+                    setStroke(dp(1), Color.parseColor("#3DAEE9"))
+                }
+            }
+            layoutParams = GridLayout.LayoutParams().apply {
+                width = 0
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            }
+            setOnClickListener {
+                kickoffOverlay.visibility = View.GONE
+                onClick()
+            }
+        }
+
+        val iv = ImageView(this).apply {
+            if (drawableIcon != null) setImageDrawable(drawableIcon)
+            else if (iconRes != null) setImageResource(iconRes)
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { bottomMargin = dp(4) }
+        }
+        val tv = TextView(this).apply {
+            text = label
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#EFF0F1"))
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        cell.addView(iv)
+        cell.addView(tv)
+        kickoffRightGrid.addView(cell)
+    }
+
+    private data class QuadItem(
+        val label: String,
+        val iconRes: Int,
+        val cat: String,
+        val action: () -> Unit
+    )
+
+    private fun toggleKickoffMenu() {
+        val show = kickoffOverlay.visibility != View.VISIBLE
+        kickoffOverlay.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            val lp = kickoffCard.layoutParams as FrameLayout.LayoutParams
+            val theme = ArchThemePrefs.getTheme(this)
+            if (theme == DesktopTheme.PLASMA) {
+                lp.gravity = Gravity.BOTTOM or Gravity.START
+                lp.topMargin = 0
+                lp.bottomMargin = dp(52)
+            } else {
+                lp.gravity = Gravity.TOP or Gravity.START
+                lp.topMargin = dp(52)
+                lp.bottomMargin = 0
+            }
+            kickoffCard.layoutParams = lp
+            kickoffOverlay.bringToFront()
         }
     }
 
     private fun refreshPanelState() {
-        // Workspaces 1..4
+        val theme = ArchThemePrefs.getTheme(this)
         workspaceBar.removeAllViews()
-        for (i in 0 until 4) {
-            val active = i == desktopWm.activeWorkspace
-            val hasWins = desktopWm.windows.any { it.workspaceIndex == i }
-            val pill = TextView(this).apply {
-                text = "${i + 1}"
-                textSize = 11f
-                typeface = Typeface.MONOSPACE
-                setTextColor(
-                    when {
-                        active -> Color.WHITE
-                        hasWins -> Color.parseColor("#33CCFF")
-                        else -> Color.parseColor("#8B949E")
+        if (theme != DesktopTheme.PLASMA) {
+            workspaceBar.visibility = View.VISIBLE
+            for (i in 0 until 4) {
+                val active = i == desktopWm.activeWorkspace
+                val hasWins = desktopWm.windows.any { it.workspaceIndex == i }
+                val pill = TextView(this).apply {
+                    text = "${i + 1}"
+                    textSize = 11f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(
+                        when {
+                            active -> Color.WHITE
+                            hasWins -> Color.parseColor("#33CCFF")
+                            else -> Color.parseColor("#8B949E")
+                        }
+                    )
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor(if (active) "#1793D1" else "#1E2833"))
+                        cornerRadius = dp(4).toFloat()
                     }
-                )
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(if (active) "#1793D1" else "#1E2833"))
-                    cornerRadius = dp(4).toFloat()
+                    gravity = Gravity.CENTER
+                    setPadding(dp(7), dp(3), dp(7), dp(3))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(3) }
+                    setOnClickListener { desktopWm.setWorkspace(i) }
                 }
-                gravity = Gravity.CENTER
-                setPadding(dp(7), dp(3), dp(7), dp(3))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(3)
-                }
-                setOnClickListener { desktopWm.setWorkspace(i) }
+                workspaceBar.addView(pill)
             }
-            workspaceBar.addView(pill)
+        } else {
+            workspaceBar.visibility = View.GONE
         }
 
-        // Open windows on current workspace
+        // Open windows taskbar
         taskbarContainer.removeAllViews()
         val wsWindows = desktopWm.windows.filter { it.workspaceIndex == desktopWm.activeWorkspace }
         for (w in wsWindows) {
             val isActive = w.id == desktopWm.activeWindowId && !w.isMinimized
-            val btn = TextView(this).apply {
-                text = w.title.take(12)
-                textSize = 11f
-                typeface = Typeface.MONOSPACE
-                setTextColor(if (isActive) Color.WHITE else Color.parseColor("#C9D1D9"))
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(if (isActive) "#1B4965" else "#1C252E"))
-                    cornerRadius = dp(4).toFloat()
-                    if (isActive) setStroke(dp(1), Color.parseColor("#33CCFF"))
-                }
-                setPadding(dp(8), dp(4), dp(8), dp(4))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(4)
-                }
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+                setBackgroundColor(
+                    if (isActive) Color.parseColor("#313840") else Color.TRANSPARENT
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                ).apply { marginEnd = dp(3) }
                 setOnClickListener {
                     if (isActive) desktopWm.minimizeWindow(w)
                     else desktopWm.focusWindow(w)
                 }
             }
-            taskbarContainer.addView(btn)
+            if (isActive) {
+                item.addView(View(this).apply {
+                    setBackgroundColor(Color.parseColor("#3DAEE9"))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+                })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 0, 1f)
+            }
+            row.addView(ImageView(this).apply {
+                setImageResource(w.iconRes)
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(4) }
+            })
+            row.addView(TextView(this).apply {
+                text = w.title.take(10)
+                textSize = 10.5f
+                setTextColor(Color.parseColor(if (isActive) "#EFF0F1" else "#BDC3C7"))
+            })
+            item.addView(row)
+            taskbarContainer.addView(item)
         }
     }
 
     private fun updateSystemTray() {
         val ssid = DeviceInfoHelper.getWifiSsid(this)
-        trayWifiTv.text = if (ssid == "Offline") "NoNet" else ssid.take(8)
+        trayWifiTv.text = if (ssid == "Offline") "NoNet" else "WiFi"
         val bat = DeviceInfoHelper.getBatteryStats(this)
         trayBatTv.text = "${if (bat.isCharging) "⚡" else ""}${bat.level}%"
-        trayClockTv.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val timeStr = SimpleDateFormat("h:mm a", Locale.US).format(Date())
+        val dateStr = SimpleDateFormat("M/d/yy", Locale.US).format(Date())
+        trayClockTv.text = "$timeStr\n$dateStr"
     }
 
     override fun applyDesktopTheme(theme: DesktopTheme) {
         ArchThemePrefs.setTheme(this, theme)
-        val lp = topPanel.layoutParams as LinearLayout.LayoutParams
-        if (theme == DesktopTheme.HYPRLAND) {
-            lp.setMargins(dp(8), dp(6), dp(8), dp(4))
-            topPanel.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#DD121922"))
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor("#33CCFF"))
+        desktopIconsGrid.visibility = if (ArchThemePrefs.showDesktopIcons(this)) View.VISIBLE else View.GONE
+
+        mainColumn.removeAllViews()
+        val lp = panelBar.layoutParams as LinearLayout.LayoutParams
+
+        when (theme) {
+            DesktopTheme.PLASMA -> {
+                lp.setMargins(0, 0, 0, 0)
+                panelBar.setBackgroundColor(Color.parseColor("#EB232629"))
+                pinnedQuickBar.visibility = View.VISIBLE
+                hyprDock.visibility = View.GONE
+
+                // Desktop above, thin divider + KDE Plasma Panel at bottom
+                mainColumn.addView(desktopLayer)
+                mainColumn.addView(panelDivider)
+                mainColumn.addView(panelBar)
             }
-            hyprDock.visibility = View.VISIBLE
-            hyprDock.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#DD121922"))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.parseColor("#1793D1"))
+            DesktopTheme.HYPRLAND -> {
+                lp.setMargins(dp(8), dp(6), dp(8), dp(4))
+                panelBar.background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#DD121922"))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.parseColor("#33CCFF"))
+                }
+                pinnedQuickBar.visibility = View.GONE
+                hyprDock.visibility = View.VISIBLE
+                hyprDock.background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#DD121922"))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), Color.parseColor("#1793D1"))
+                }
+
+                mainColumn.addView(panelBar)
+                mainColumn.addView(desktopLayer)
+                mainColumn.addView(hyprDock)
             }
-        } else {
-            lp.setMargins(0, 0, 0, 0)
-            topPanel.setBackgroundColor(Color.parseColor("#161D24"))
-            hyprDock.visibility = View.GONE
+            DesktopTheme.XFCE4 -> {
+                lp.setMargins(0, 0, 0, 0)
+                panelBar.setBackgroundColor(Color.parseColor("#161D24"))
+                pinnedQuickBar.visibility = View.GONE
+                hyprDock.visibility = View.GONE
+
+                mainColumn.addView(panelBar)
+                mainColumn.addView(desktopLayer)
+            }
         }
-        topPanel.layoutParams = lp
+        panelBar.layoutParams = lp
         if (::desktopWm.isInitialized) {
             desktopWm.applyThemeToAll()
+            refreshPanelState()
         }
     }
 
@@ -653,7 +936,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         val view = TerminalAppView(this, this, initialDir)
         desktopWm.openWindow(
             idPrefix = "term",
-            title = "Terminal (zsh)",
+            title = "Terminal — zsh",
             iconRes = R.drawable.ic_terminal,
             contentView = view,
             onCloseCleanup = { view.cleanup() }
@@ -675,7 +958,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         val view = ThunarAppView(this, this, initialPath)
         desktopWm.openWindow(
             idPrefix = "thunar",
-            title = "Thunar File Manager",
+            title = "Thunar — File Manager",
             iconRes = R.drawable.ic_thunar,
             contentView = view
         )
@@ -730,7 +1013,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         }
         desktopWm.openWindow(
             idPrefix = "wifi",
-            title = "NetworkManager — Wi-Fi",
+            title = "Connections — NetworkManager",
             iconRes = R.drawable.ic_wifi,
             contentView = view,
             onCloseCleanup = { view.cleanup() }
@@ -746,7 +1029,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         val view = AppsDrawerView(this)
         desktopWm.openWindow(
             idPrefix = "apps",
-            title = "Android Applications",
+            title = "Discover — Applications",
             iconRes = R.drawable.ic_apps,
             contentView = view
         )
@@ -762,7 +1045,7 @@ class MainActivity : AppCompatActivity(), DesktopActions {
         val view = SettingsAppView(this, this, this)
         desktopWm.openWindow(
             idPrefix = "settings",
-            title = "Arch ARM Settings & Permissions",
+            title = "About this System — System Settings",
             iconRes = R.drawable.ic_settings,
             contentView = view
         )

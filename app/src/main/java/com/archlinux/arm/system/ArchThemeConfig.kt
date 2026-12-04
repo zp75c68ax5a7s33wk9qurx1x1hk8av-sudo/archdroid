@@ -11,35 +11,37 @@ import android.graphics.Shader
 import android.view.View
 
 enum class DesktopTheme(val id: String, val displayName: String) {
+    PLASMA("plasma", "KDE Plasma 5.27 (Arch ARM)"),
     XFCE4("xfce4", "XFCE4 Arch ARM"),
     HYPRLAND("hyprland", "Hyprland Arch ARM");
 
     companion object {
         fun fromId(id: String?): DesktopTheme =
-            values().firstOrNull { it.id == id } ?: XFCE4
+            values().firstOrNull { it.id == id } ?: PLASMA
     }
 }
 
 enum class WallpaperPreset(val id: String, val title: String) {
+    PLASMA_MOUNTAIN("plasma_mountain", "Mountain Night (KDE Plasma)"),
     ARCH_DARK("arch_dark", "Arch Dark Crystal"),
     ARCH_BLUE_WAVE("arch_blue_wave", "Arch Blue Wave"),
-    HYPRLAND_NEON("hyprland_neon", "Hyprland Cyber Cyan"),
-    MATRIX_TERMINAL("matrix_terminal", "Terminal Grid");
+    HYPRLAND_NEON("hyprland_neon", "Hyprland Cyber Cyan");
 
     companion object {
         fun fromId(id: String?): WallpaperPreset =
-            values().firstOrNull { it.id == id } ?: ARCH_DARK
+            values().firstOrNull { it.id == id } ?: PLASMA_MOUNTAIN
     }
 }
 
 object ArchThemePrefs {
-    private const val PREFS = "arch_desktop_prefs"
+    private const val PREFS = "arch_desktop_prefs_v2"
     private const val KEY_THEME = "desktop_theme"
     private const val KEY_WALLPAPER = "wallpaper_preset"
+    private const val KEY_DESKTOP_ICONS = "show_desktop_icons"
 
     fun getTheme(context: Context): DesktopTheme {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return DesktopTheme.fromId(prefs.getString(KEY_THEME, DesktopTheme.XFCE4.id))
+        return DesktopTheme.fromId(prefs.getString(KEY_THEME, DesktopTheme.PLASMA.id))
     }
 
     fun setTheme(context: Context, theme: DesktopTheme) {
@@ -51,13 +53,25 @@ object ArchThemePrefs {
 
     fun getWallpaper(context: Context): WallpaperPreset {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return WallpaperPreset.fromId(prefs.getString(KEY_WALLPAPER, WallpaperPreset.ARCH_DARK.id))
+        return WallpaperPreset.fromId(prefs.getString(KEY_WALLPAPER, WallpaperPreset.PLASMA_MOUNTAIN.id))
     }
 
     fun setWallpaper(context: Context, preset: WallpaperPreset) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_WALLPAPER, preset.id)
+            .apply()
+    }
+
+    fun showDesktopIcons(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_DESKTOP_ICONS, true)
+    }
+
+    fun setShowDesktopIcons(context: Context, show: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DESKTOP_ICONS, show)
             .apply()
     }
 }
@@ -71,13 +85,13 @@ class ArchWallpaperView(context: Context) : View(context) {
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val mountainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 1.2f
         style = Paint.Style.STROKE
     }
-    private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
+    private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = android.graphics.Typeface.MONOSPACE
@@ -88,6 +102,11 @@ class ArchWallpaperView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+
+        if (preset == WallpaperPreset.PLASMA_MOUNTAIN) {
+            drawPlasmaMountainWallpaper(canvas, w, h)
+            return
+        }
 
         val (c1, c2, glowColor, accentColor) = when (preset) {
             WallpaperPreset.ARCH_DARK -> Quad(
@@ -102,17 +121,11 @@ class ArchWallpaperView(context: Context) : View(context) {
                 Color.parseColor("#4433CCFF"),
                 Color.parseColor("#33CCFF")
             )
-            WallpaperPreset.HYPRLAND_NEON -> Quad(
+            else -> Quad(
                 Color.parseColor("#0D0B1A"),
                 Color.parseColor("#141E36"),
                 Color.parseColor("#4433CCFF"),
                 Color.parseColor("#33CCFF")
-            )
-            WallpaperPreset.MATRIX_TERMINAL -> Quad(
-                Color.parseColor("#07110C"),
-                Color.parseColor("#0D1B14"),
-                Color.parseColor("#333FB950"),
-                Color.parseColor("#3FB950")
             )
         }
 
@@ -125,21 +138,112 @@ class ArchWallpaperView(context: Context) : View(context) {
         )
         canvas.drawCircle(w * 0.5f, h * 0.46f, minOf(w, h) * 0.55f, glowPaint)
 
-        // Subtle desktop grid lines
         gridPaint.color = Color.argb(18, 255, 255, 255)
-        val step = 64f
         var gx = 0f
         while (gx < w) {
             canvas.drawLine(gx, 0f, gx, h, gridPaint)
-            gx += step
+            gx += 64f
         }
         var gy = 0f
         while (gy < h) {
             canvas.drawLine(0f, gy, w, gy, gridPaint)
-            gy += step
+            gy += 64f
         }
 
-        // Draw crisp centered Arch Linux 'A' watermark
+        drawArchWatermark(canvas, w, h, accentColor)
+    }
+
+    private fun drawPlasmaMountainWallpaper(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.85f,
+            intArrayOf(
+                Color.parseColor("#16232F"),
+                Color.parseColor("#243949"),
+                Color.parseColor("#425D6A"),
+                Color.parseColor("#2A3A46")
+            ),
+            floatArrayOf(0f, 0.35f, 0.68f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        glowPaint.shader = RadialGradient(
+            w * 0.36f, h * 0.66f, maxOf(w, h) * 0.42f,
+            Color.parseColor("#559E7A66"),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.36f, h * 0.66f, maxOf(w, h) * 0.42f, glowPaint)
+
+        var seed = 42197L
+        for (i in 0 until 85) {
+            seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
+            val sx = ((seed % 10000L) / 10000f) * w
+            seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
+            val sy = ((seed % 10000L) / 10000f) * (h * 0.64f)
+            seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
+            val alpha = 70 + (seed % 140).toInt()
+            val radius = if (i % 9 == 0) 2.2f else 1.2f
+            starPaint.color = Color.argb(alpha, 232, 240, 248)
+            canvas.drawCircle(sx, sy, radius, starPaint)
+        }
+
+        val farRidge = Path().apply {
+            moveTo(0f, h * 0.72f)
+            lineTo(w * 0.14f, h * 0.65f)
+            lineTo(w * 0.28f, h * 0.56f)
+            lineTo(w * 0.42f, h * 0.63f)
+            lineTo(w * 0.58f, h * 0.69f)
+            lineTo(w * 0.78f, h * 0.66f)
+            lineTo(w, h * 0.71f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        mountainPaint.shader = LinearGradient(
+            0f, h * 0.55f, 0f, h,
+            Color.parseColor("#334452"),
+            Color.parseColor("#18212A"),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(farRidge, mountainPaint)
+
+        val warmSlope = Path().apply {
+            moveTo(w * 0.28f, h * 0.56f)
+            lineTo(w * 0.36f, h * 0.66f)
+            lineTo(w * 0.20f, h * 0.74f)
+            lineTo(w * 0.15f, h * 0.67f)
+            close()
+        }
+        mountainPaint.shader = LinearGradient(
+            w * 0.28f, h * 0.56f, w * 0.22f, h * 0.74f,
+            Color.parseColor("#755C50"),
+            Color.parseColor("#2A353E"),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(warmSlope, mountainPaint)
+
+        val foreRidge = Path().apply {
+            moveTo(0f, h * 0.78f)
+            lineTo(w * 0.22f, h * 0.72f)
+            lineTo(w * 0.48f, h * 0.77f)
+            lineTo(w * 0.74f, h * 0.73f)
+            lineTo(w, h * 0.79f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        mountainPaint.shader = LinearGradient(
+            0f, h * 0.72f, 0f, h,
+            Color.parseColor("#1C252E"),
+            Color.parseColor("#10161C"),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(foreRidge, mountainPaint)
+        mountainPaint.shader = null
+    }
+
+    private fun drawArchWatermark(canvas: Canvas, w: Float, h: Float, accentColor: Int) {
         val size = minOf(w, h) * 0.28f
         val cx = w * 0.5f
         val cy = h * 0.45f
